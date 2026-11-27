@@ -23,7 +23,7 @@ async def save_review(db: Session, title: str, source: str, source_ref: str, lan
     db.add(review); db.commit(); db.refresh(review)
     return review
 
-@app.post("/api/reviews/analyze")
+@app.post("/reviews/analyze")
 async def analyze(request: AnalyzeRequest, db: Session = Depends(get_db)):
     result = analyze_code(request.code, request.language)
     ai_summary = ""
@@ -33,7 +33,7 @@ async def analyze(request: AnalyzeRequest, db: Session = Depends(get_db)):
     review = await save_review(db, request.title, "paste", "", request.language, result, ai_summary)
     return {"id":review.id,"title":review.title,"score":review.score,"findings":review.findings,"summary":review.summary,"counts":result["counts"]}
 
-@app.post("/api/reviews/github")
+@app.post("/reviews/github")
 async def analyze_github(request: GitHubRequest, db: Session = Depends(get_db)):
     try: files = await fetch_repository_files(request.repository)
     except Exception as exc: raise HTTPException(status_code=400, detail=f"Could not read repository: {type(exc).__name__}. Check that it is public or configure GITHUB_TOKEN.")
@@ -52,11 +52,11 @@ async def analyze_github(request: GitHubRequest, db: Session = Depends(get_db)):
     review = await save_review(db, request.repository, "github", request.repository, "mixed", result)
     return {"id":review.id,"title":review.title,"score":review.score,"findings":review.findings,"summary":review.summary,"files_scanned":len(files)}
 
-@app.get("/api/reviews")
+@app.get("/reviews")
 def list_reviews(limit: int = 20, db: Session = Depends(get_db)):
     return db.query(Review).order_by(desc(Review.created_at)).limit(min(max(limit,1),100)).all()
 
-@app.get("/api/reviews/{review_id}")
+@app.get("/reviews/{review_id}")
 def get_review(review_id: int, db: Session = Depends(get_db)):
     review = db.get(Review, review_id)
     if not review: raise HTTPException(status_code=404, detail="Review not found")
