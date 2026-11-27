@@ -129,7 +129,49 @@ curl -X POST http://localhost:8000/api/reviews/analyze \
 
 ## Deployment
 
-### Backend — Render
+### Vercel Multi-Service Deployment (Recommended)
+
+This project is configured for Vercel's multi-service deployment, allowing both backend and frontend to be deployed together as a single project.
+
+**Prerequisites:**
+- Vercel account connected to your GitHub repository
+- PostgreSQL database (Vercel Postgres, Supabase, Neon, or similar)
+
+**Quick Deploy:**
+
+1. **Push to GitHub:**
+   ```bash
+   git push origin main
+   ```
+
+2. **Configure environment variables in Vercel:**
+   - `DATABASE_URL` (Required) — PostgreSQL connection string
+   - `GEMINI_API_KEY` (Optional) — Enable AI code review
+   - `GITHUB_TOKEN` (Optional) — Analyze private repositories
+
+3. **Vercel auto-deploys** using the included `vercel.json` configuration
+
+**Verification:**
+After deployment, test these endpoints:
+- `https://your-project.vercel.app/` — Frontend
+- `https://your-project.vercel.app/api/health` — Backend health check
+- `https://your-project.vercel.app/api/reviews` — API endpoint
+
+Run the included verification script:
+```powershell
+.\verify-deployment.ps1
+```
+
+**📖 Detailed Setup Guide:** See [`VERCEL_SETUP.md`](VERCEL_SETUP.md) for complete deployment instructions, database setup, troubleshooting, and monitoring.
+
+**🔧 Deployment Fixes:** See [`DEPLOYMENT_FIXES.md`](DEPLOYMENT_FIXES.md) for technical details about the Vercel configuration.
+
+### Alternative: Separate Services (Render + Vercel)
+
+<details>
+<summary>Click to expand legacy deployment instructions</summary>
+
+#### Backend — Render
 
 1. Push this repository to GitHub.
 2. Create a new **Web Service** on Render and select the repository.
@@ -139,12 +181,14 @@ curl -X POST http://localhost:8000/api/reviews/analyze \
 6. Create a managed PostgreSQL database and set `DATABASE_URL` to its **internal** connection URL. Render's URL may begin with `postgres://`; if needed use `postgresql://`.
 7. Set `FRONTEND_ORIGIN` to the deployed Vercel URL, plus optional `GEMINI_API_KEY` and `GITHUB_TOKEN`.
 
-### Frontend — Vercel
+#### Frontend — Vercel
 
 1. Import the GitHub repository into Vercel.
 2. Set the project root directory to `frontend`.
 3. Add `NEXT_PUBLIC_API_URL` with the deployed Render API base URL (no trailing slash).
 4. Deploy. Update the backend's `FRONTEND_ORIGIN` to the Vercel domain and redeploy/restart the backend.
+
+</details>
 
 ### Production hardening before real users
 
