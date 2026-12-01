@@ -10,6 +10,7 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 - Connect GitHub with OAuth and choose a repository from a picker instead of typing `owner/repo`.
 - Scan up to 12 supported source files from a connected repository's default branch.
 - Review a pull request's added lines with inline annotations and optionally post findings as GitHub review comments.
+- Queue large repository/PR scans as durable background jobs and follow their status in the dashboard.
 - Detect common hardcoded secrets, exposed private keys, unsafe `eval`/`exec`, SQL string interpolation, debug output and TODO/FIXME comments.
 - Apply language-specific security rules for Python (shell calls, unsafe deserialization, disabled TLS verification), JavaScript/TypeScript (HTML injection, dynamic functions, tokens in web storage), Java (process execution, concatenated SQL), Go (commands, weak hashes, insecure TLS) and Ruby (unsafe YAML, interpolated shell commands).
 - Flag long Python functions and Python syntax errors.
@@ -117,6 +118,12 @@ The OAuth flow uses a short-lived, JWT-signed `state` cookie to prevent CSRF. Th
 
 You can either sign in with GitHub from the login screen or click **Connect GitHub** from the dashboard to link GitHub to an existing email/password account.
 
+### Background jobs
+
+Tick **Run in background** before reviewing a repository or pull request. The API stores the job in the `jobs` table and returns `202`; an in-process worker claims queued jobs, runs the review and stores the result. The dashboard polls `/api/jobs/{id}` and renders the completed review automatically.
+
+Set `CODELENS_DISABLE_WORKER=1` when running the API in environments where a long-lived worker is inappropriate (for example, serverless). For a multi-instance production deployment, replace the built-in poller with Celery/RQ and Redis; the job table and endpoints stay the same.
+
 ### Database migrations
 
 The initial schema is created automatically, but existing databases need the auth columns. From `backend/`:
@@ -125,7 +132,7 @@ The initial schema is created automatically, but existing databases need the aut
 alembic upgrade head
 ```
 
-Migration `0001_add_auth` adds the `users` table and a nullable `reviews.user_id` column. Run it before deploying a new backend version against an existing database.
+Migrations `0001_add_auth`, `0002_add_review_meta` and `0003_add_jobs` add accounts, review ownership, pull-request metadata and the background job table. Run `alembic upgrade head` before deploying a new backend version against an existing database.
 
 ## Run with Docker Compose (PostgreSQL API)
 
@@ -168,6 +175,10 @@ pytest -q
 | POST | `/api/reviews/analyze` | Analyze pasted code |
 | POST | `/api/reviews/github` | Scan a GitHub repository |
 | POST | `/api/reviews/pull-request` | Review PR added lines; optionally post inline comments |
+| POST | `/api/jobs/github` | Queue a repository scan (returns `202`) |
+| POST | `/api/jobs/pull-request` | Queue a pull-request review (returns `202`) |
+| GET | `/api/jobs` | List the current user's jobs |
+| GET | `/api/jobs/{id}` | Poll one job's status and result |
 | GET | `/api/reviews` | List the current user's reviews |
 | GET | `/api/reviews/{id}` | Retrieve one of the current user's reviews |
 

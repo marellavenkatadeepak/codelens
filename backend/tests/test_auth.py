@@ -7,12 +7,14 @@ _db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _db_file.close()
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_file.name}"
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ["CODELENS_DISABLE_WORKER"] = "1"
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
+import app.review_service as review_service
 from app.auth import decrypt_secret, encrypt_secret
 from app.database import engine, get_db
 from app.main import app
@@ -200,8 +202,8 @@ def test_pull_request_review_maps_findings_and_posts_comments(client, monkeypatc
         posted.update({"repository": repository, "head_sha": head_sha, "comments": comments})
         return {"posted": len(comments), "id": 99}
 
-    monkeypatch.setattr(main_module, "fetch_pull_request", fake_fetch)
-    monkeypatch.setattr(main_module, "post_pull_request_review", fake_post)
+    monkeypatch.setattr(review_service, "fetch_pull_request", fake_fetch)
+    monkeypatch.setattr(review_service, "post_pull_request_review", fake_post)
 
     response = client.post(
         "/api/reviews/pull-request",

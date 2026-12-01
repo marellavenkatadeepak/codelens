@@ -9,6 +9,7 @@ export type Finding = { id:string; title:string; severity:string; category:strin
 export type DiffFile = { path:string; language:string; status:string; additions:number; deletions:number; patch:string; line_map:Record<string,number>; findings:Finding[] };
 export type PullRequest = { number:number; title:string; repository:string; url:string; head_sha:string; base_ref:string; head_ref:string };
 export type ReviewResult = { id:number; title:string; score:number; findings:Finding[]; summary:string; counts?:Record<string,number>; files_scanned?:number; pull_request?:PullRequest; diff_files?:DiffFile[]; posted_comments?:{posted:number; error?:string} };
+export type Job = { id:string; kind:string; status:'queued'|'running'|'completed'|'failed'; payload:Record<string,unknown>; result:ReviewResult|null; review_id:number|null; error:string|null; created_at:string; updated_at:string };
 export type AuthResponse = { access_token:string; token_type:string; user:AuthUser };
 export type GitHubRepo = { id:number; full_name:string; name:string; private:boolean; language:string|null; description:string };
 
@@ -46,6 +47,15 @@ export const analyzeGithub = (body:{repository:string;use_ai:boolean}) =>
 
 export const analyzePullRequest = (body:{repository:string;pull_number:number;use_ai:boolean;post_comments:boolean}) =>
   request<ReviewResult>('/api/reviews/pull-request',{method:'POST',body:JSON.stringify(body)});
+
+export const queueGithubJob = (body:{repository:string;use_ai:boolean}) =>
+  request<Job>('/api/jobs/github',{method:'POST',body:JSON.stringify(body)});
+
+export const queuePullRequestJob = (body:{repository:string;pull_number:number;use_ai:boolean;post_comments:boolean}) =>
+  request<Job>('/api/jobs/pull-request',{method:'POST',body:JSON.stringify(body)});
+
+export const getJob = (id:string) => request<Job>(`/api/jobs/${id}`);
+export const getJobs = () => request<Job[]>('/api/jobs');
 
 export const getReviews = () => request<any[]>('/api/reviews');
 export const getReview = (id:number) => request<ReviewResult>(`/api/reviews/${id}`);
