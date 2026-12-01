@@ -1,15 +1,46 @@
+import { getToken, type AuthUser } from './auth';
+
 // In Vercel services mode, BACKEND_URL is injected by the binding and contains the internal backend base URL
 // For local development, fall back to localhost:8000
 const API = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+export type { AuthUser };
 export type Finding = { id:string; title:string; severity:string; category:string; line?:number|null; file?:string; description:string; recommendation:string; snippet?:string|null };
 export type ReviewResult = { id:number; title:string; score:number; findings:Finding[]; summary:string; counts?:Record<string,number>; files_scanned?:number };
+export type AuthResponse = { access_token:string; token_type:string; user:AuthUser };
+export type GitHubRepo = { id:number; full_name:string; name:string; private:boolean; language:string|null; description:string };
+
 async function request<T>(path:string, options?:RequestInit):Promise<T> {
-  // The path already includes /api prefix from the calling functions
-  const response = await fetch(`${API}${path}`, { ...options, headers:{'Content-Type':'application/json', ...(options?.headers||{})}, cache:'no-store' });
-  if (!response.ok) { let message = `Request failed (${response.status})`; try { const body = await response.json(); message = body.detail || message; } catch {} throw new Error(message); }
+  const token = getToken();
+  const headers: Record<string,string> = { 'Content-Type':'application/json', ...(options?.headers as Record<string,string> || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${API}${path}`, { ...options, headers, cache:'no-store', credentials:'include' });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try { const body = await response.json(); message = body.detail || message; } catch {}
+    throw new Error(message);
+  }
   return response.json();
 }
-export const analyzeCode = (body:{code:string;language:string;title:string;use_ai:boolean}) => request<ReviewResult>('/api/reviews/analyze',{method:'POST',body:JSON.stringify(body)});
-export const analyzeGithub = (body:{repository:string;use_ai:boolean}) => request<ReviewResult>('/api/reviews/github',{method:'POST',body:JSON.stringify(body)});
+
+export const register = (body:{email:string;username:string;password:string}) =>
+  request<AuthResponse>('/api/auth/register', { method:'POST', body:JSON.stringify(body) });
+
+export const login = (body:{email:string;password:string}) =>
+  request<AuthResponse>('/api/auth/login', { method:'POST', body:JSON.stringify(body) });
+
+export const me = () => request<AuthUser>('/api/auth/me');
+
+export const githubAuthUrl = (link = false) =>
+  request<{ url:string }>(`/api/auth/github/${link ? 'link' : 'start'}`);
+
+export const getGithubRepos = () => request<GitHubRepo[]>('/api/github/repos');
+
+export const analyzeCode = (body:{code:string;language:string;title:string;use_ai:boolean}) =>
+  request<ReviewResult>('/api/reviews/analyze',{method:'POST',body:JSON.stringify(body)});
+
+export const analyzeGithub = (body:{repository:string;use_ai:boolean}) =>
+  request<ReviewResult>('/api/reviews/github',{method:'POST',body:JSON.stringify(body)});
+
 export const getReviews = () => request<any[]>('/api/reviews');
 export const getReview = (id:number) => request<ReviewResult>(`/api/reviews/${id}`);

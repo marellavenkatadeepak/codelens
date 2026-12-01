@@ -7,6 +7,10 @@ services:
       FRONTEND_ORIGIN: http://localhost:3000
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_OAUTH_REDIRECT_URI: ${GITHUB_OAUTH_REDIRECT_URI:-http://localhost:8000/api/auth/github/callback}
     depends_on: [db]
   db:
     image: postgres:16-alpine
