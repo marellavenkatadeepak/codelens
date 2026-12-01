@@ -9,7 +9,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from .ai_review import enrich_with_ai
-from .analyzer import analyze_code
+from .analyzer import analyze_code, detect_language
 from .auth import (
     create_access_token,
     create_oauth_state,
@@ -24,7 +24,8 @@ from .config import settings
 from .database import Base, engine, get_db
 from .github import exchange_code_for_token, fetch_authenticated_user, fetch_repository_files, fetch_user_repositories
 from .models import Review, User
-from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, Token, UserCreate, UserOut
+from .pull_request import added_lines, fetch_pull_request, patch_view, post_pull_request_review
+from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="CodeLens API", version="1.2.0", description="AI-assisted code review and static analysis API")
@@ -197,7 +198,7 @@ async def github_repositories(current_user: User = Depends(get_current_user), db
 
 
 async def save_review(db: Session, user_id: int, title: str, source: str, source_ref: str, language: str,
-                      result: dict, ai_summary: str = ""):
+                      result: dict, ai_summary: str = "", meta: dict | None = None):
     review = Review(
         user_id=user_id,
         title=title,
@@ -206,6 +207,7 @@ async def save_review(db: Session, user_id: int, title: str, source: str, source
         language=language,
         score=result["score"],
         findings=result["findings"],
+        meta=meta or {},
         summary=(ai_summary + " " + result["summary"]).strip(),
     )
     db.add(review)
@@ -275,6 +277,107 @@ async def analyze_github(request: GitHubRequest, current_user: User = Depends(ge
     }
 
 
+@app.post("/api/reviews/pull-request")
+async def analyze_pull_request(request: PullRequestRequest, current_user: User = Depends(get_current_user),
+                               db: Session = Depends(get_db)):
+    user_token = decrypt_secret(current_user.github_access_token) if current_user.github_access_token else None
+    token = user_token or settings.github_token
+    if not token:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect GitHub to review pull requests.")
+    if request.post_comments and not user_token:
+        raise HTTPException(status_code=409, detail="Connect GitHub before posting review comments.")
+
+    try:
+        pr, files = await fetch_pull_request(request.repository, request.pull_number, token)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read pull request: {type(exc).__name__}. Check the repository, PR number and permissions.")
+
+    all_findings: list[dict] = []
+    diff_files: list[dict] = []
+    summaries: list[str] = []
+    for file in files:
+        if not file.get("patch"):
+            continue
+        language = detect_language(file["path"])
+        rendered_patch, line_map = patch_view(file["patch"])
+        added = added_lines(file["patch"])
+        if not added:
+            continue
+        synthetic_code = "\n".join(source for _, _, source in added)
+        result = analyze_code(synthetic_code, language)
+        ai_summary = ""
+        if request.use_ai:
+            ai_summary, result["findings"] = await enrich_with_ai(synthetic_code, language, result["findings"])
+        file_findings = []
+        for finding in result["findings"]:
+            index = finding["line"] - 1
+            if not 0 <= index < len(added):
+                continue
+            position, new_line, _ = added[index]
+            finding.update({
+                "id": f"{file['path']}:{new_line}:{finding['id']}",
+                "file": file["path"],
+                "line": new_line,
+                "position": position,
+            })
+            file_findings.append(finding)
+            all_findings.append(finding)
+        diff_files.append({
+            "path": file["path"],
+            "language": language,
+            "status": file["status"],
+            "additions": file["additions"],
+            "deletions": file["deletions"],
+            "patch": rendered_patch,
+            "line_map": {str(k): v for k, v in line_map.items()},
+            "findings": file_findings,
+        })
+        summaries.append(f"{file['path']}: {result['summary']}")
+        if ai_summary and "disabled" not in ai_summary.lower():
+            summaries.append(ai_summary)
+
+    weights = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(weights.get(f["severity"], 0) for f in all_findings))
+    meta = {"pull_request": pr, "diff_files": diff_files}
+    result = {
+        "score": score,
+        "findings": all_findings,
+        "summary": f"Reviewed {len(diff_files)} changed file(s) in PR #{pr['number']}. " + " ".join(summaries[:4]),
+    }
+    review = await save_review(db, current_user.id, f"{request.repository}#{pr['number']}",
+                               "pull_request", pr["url"], "mixed", result, meta=meta)
+
+    posted = {"posted": 0}
+    if request.post_comments:
+        comments = [
+            {
+                "path": f["file"],
+                "line": f["line"],
+                "body": f"**{f['title']}** (`{f['severity']}`)\n\n{f['description']}\n\n**Recommendation:** {f['recommendation']}",
+            }
+            for f in all_findings
+            if f.get("line")
+        ]
+        try:
+            posted = await post_pull_request_review(
+                request.repository, pr["number"], user_token, pr["head_sha"],
+                f"CodeLens found {len(comments)} potential issue(s) in the added lines.", comments,
+            )
+        except Exception as exc:
+            posted = {"posted": 0, "error": type(exc).__name__}
+
+    return {
+        "id": review.id,
+        "title": review.title,
+        "score": review.score,
+        "findings": review.findings,
+        "summary": review.summary,
+        "pull_request": pr,
+        "diff_files": diff_files,
+        "posted_comments": posted,
+    }
+
+
 @app.get("/api/reviews")
 def list_reviews(limit: int = 20, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return (
@@ -291,4 +394,15 @@ def get_review(review_id: int, current_user: User = Depends(get_current_user), d
     review = db.query(Review).filter(Review.id == review_id, Review.user_id == current_user.id).first()
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
-    return review
+    payload = {
+        "id": review.id,
+        "title": review.title,
+        "source": review.source,
+        "score": review.score,
+        "findings": review.findings,
+        "summary": review.summary,
+        "created_at": review.created_at,
+    }
+    if review.source == "pull_request" and review.meta:
+        payload.update(review.meta)
+    return payload

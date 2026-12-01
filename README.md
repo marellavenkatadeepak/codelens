@@ -9,6 +9,7 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 - Paste code and select a language for a review.
 - Connect GitHub with OAuth and choose a repository from a picker instead of typing `owner/repo`.
 - Scan up to 12 supported source files from a connected repository's default branch.
+- Review a pull request's added lines with inline annotations and optionally post findings as GitHub review comments.
 - Detect common hardcoded secrets, unsafe `eval`/`exec`, SQL string interpolation, broad Python exception handlers, debug prints, TODO/FIXME comments, long Python functions and Python syntax errors.
 - Optional Gemini enrichment; deterministic analysis works without an AI key.
 - Severity filters, code-quality score and saved review history.
@@ -164,6 +165,7 @@ pytest -q
 | GET | `/api/github/repos` | List repositories visible to the connected account |
 | POST | `/api/reviews/analyze` | Analyze pasted code |
 | POST | `/api/reviews/github` | Scan a GitHub repository |
+| POST | `/api/reviews/pull-request` | Review PR added lines; optionally post inline comments |
 | GET | `/api/reviews` | List the current user's reviews |
 | GET | `/api/reviews/{id}` | Retrieve one of the current user's reviews |
 

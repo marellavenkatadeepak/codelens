@@ -11,6 +11,12 @@ class GitHubRequest(BaseModel):
     repository: str = Field(min_length=3, max_length=300, pattern=r"^[\w.-]+/[\w.-]+$")
     use_ai: bool = True
 
+class PullRequestRequest(BaseModel):
+    repository: str = Field(min_length=3, max_length=300, pattern=r"^[\w.-]+/[\w.-]+$")
+    pull_number: int = Field(gt=0, le=100000)
+    use_ai: bool = True
+    post_comments: bool = False
+
 class GitHubRepo(BaseModel):
     id: int
     full_name: str
@@ -61,5 +67,6 @@ class ReviewOut(BaseModel):
     language: str
     score: int
     findings: list[dict]
+    meta: dict = {}
     summary: str
     created_at: datetime

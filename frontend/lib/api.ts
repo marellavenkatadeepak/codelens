@@ -5,8 +5,10 @@ import { getToken, type AuthUser } from './auth';
 const API = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export type { AuthUser };
-export type Finding = { id:string; title:string; severity:string; category:string; line?:number|null; file?:string; description:string; recommendation:string; snippet?:string|null };
-export type ReviewResult = { id:number; title:string; score:number; findings:Finding[]; summary:string; counts?:Record<string,number>; files_scanned?:number };
+export type Finding = { id:string; title:string; severity:string; category:string; line?:number|null; file?:string; position?:number; description:string; recommendation:string; snippet?:string|null };
+export type DiffFile = { path:string; language:string; status:string; additions:number; deletions:number; patch:string; line_map:Record<string,number>; findings:Finding[] };
+export type PullRequest = { number:number; title:string; repository:string; url:string; head_sha:string; base_ref:string; head_ref:string };
+export type ReviewResult = { id:number; title:string; score:number; findings:Finding[]; summary:string; counts?:Record<string,number>; files_scanned?:number; pull_request?:PullRequest; diff_files?:DiffFile[]; posted_comments?:{posted:number; error?:string} };
 export type AuthResponse = { access_token:string; token_type:string; user:AuthUser };
 export type GitHubRepo = { id:number; full_name:string; name:string; private:boolean; language:string|null; description:string };
 
@@ -41,6 +43,9 @@ export const analyzeCode = (body:{code:string;language:string;title:string;use_a
 
 export const analyzeGithub = (body:{repository:string;use_ai:boolean}) =>
   request<ReviewResult>('/api/reviews/github',{method:'POST',body:JSON.stringify(body)});
+
+export const analyzePullRequest = (body:{repository:string;pull_number:number;use_ai:boolean;post_comments:boolean}) =>
+  request<ReviewResult>('/api/reviews/pull-request',{method:'POST',body:JSON.stringify(body)});
 
 export const getReviews = () => request<any[]>('/api/reviews');
 export const getReview = (id:number) => request<ReviewResult>(`/api/reviews/${id}`);

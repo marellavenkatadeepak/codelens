@@ -16,6 +16,8 @@ import app.main as main_module
 from app.auth import decrypt_secret, encrypt_secret
 from app.database import engine, get_db
 from app.main import app
+from app.models import User
+from app.pull_request import added_lines, patch_view
 
 
 def _cleanup_test_db():
@@ -152,3 +154,71 @@ def test_github_signin_creates_user_and_lists_repos(client, monkeypatch):
     repos = client.get("/api/github/repos", headers=auth_headers(token))
     assert repos.status_code == 200
     assert repos.json()[0]["full_name"] == "octocat/Hello-World"
+
+
+def test_patch_added_lines_are_mapped_to_new_file_lines():
+    patch = "@@ -1,2 +1,4 @@\n old line\n+API_KEY = 'abcdefghijk'\n context line\n+return eval(user_input)\n"
+    rendered, line_map = patch_view(patch)
+    assert "API_KEY" in rendered
+    assert line_map[2] == 1
+    assert line_map[3] == 2
+    assert line_map[5] == 4
+    added = added_lines(patch)
+    assert [(position, new_line) for position, new_line, _ in added] == [(3, 2), (5, 4)]
+
+
+def test_pull_request_review_maps_findings_and_posts_comments(client, monkeypatch):
+    account = register(client, "pr-reviewer@example.com", "pr-reviewer")
+    db = TestingSessionLocal()
+    user = db.query(User).filter(User.email == "pr-reviewer@example.com").first()
+    user.github_access_token = encrypt_secret("gho_pr_token")
+    db.add(user)
+    db.commit()
+    db.close()
+
+    patch = "@@ -1,1 +1,2 @@\n-old\n+API_KEY = 'abcdefghijk'\n+return eval(user_input)\n"
+
+    async def fake_fetch(repository, pull_number, access_token):
+        assert access_token == "gho_pr_token"
+        assert pull_number == 7
+        return (
+            {
+                "number": 7,
+                "title": "Add login",
+                "repository": repository,
+                "url": "https://github.com/octocat/Hello-World/pull/7",
+                "head_sha": "abc123",
+                "base_ref": "main",
+                "head_ref": "feature",
+            },
+            [{"path": "app.py", "status": "modified", "additions": 2, "deletions": 1, "patch": patch}],
+        )
+
+    posted = {}
+
+    async def fake_post(repository, pull_number, access_token, head_sha, body, comments):
+        posted.update({"repository": repository, "head_sha": head_sha, "comments": comments})
+        return {"posted": len(comments), "id": 99}
+
+    monkeypatch.setattr(main_module, "fetch_pull_request", fake_fetch)
+    monkeypatch.setattr(main_module, "post_pull_request_review", fake_post)
+
+    response = client.post(
+        "/api/reviews/pull-request",
+        json={"repository": "octocat/Hello-World", "pull_number": 7, "use_ai": False, "post_comments": True},
+        headers=auth_headers(account["access_token"]),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["pull_request"]["number"] == 7
+    assert {f["line"] for f in body["findings"]} == {1, 2}
+    assert all(f["file"] == "app.py" for f in body["findings"])
+    assert body["diff_files"][0]["line_map"]["3"] == 1
+    assert body["posted_comments"]["posted"] == 2
+    assert posted["head_sha"] == "abc123"
+    assert "Recommendation" in posted["comments"][0]["body"]
+
+    saved = client.get(f"/api/reviews/{body['id']}", headers=auth_headers(account["access_token"]))
+    assert saved.status_code == 200
+    assert saved.json()["pull_request"]["number"] == 7
+    assert saved.json()["diff_files"][0]["path"] == "app.py"

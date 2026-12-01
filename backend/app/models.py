@@ -24,5 +24,6 @@ class Review(Base):
     language: Mapped[str] = mapped_column(String(40), default="text")
     score: Mapped[int] = mapped_column(Integer, default=100)
     findings: Mapped[list] = mapped_column(JSON, default=list)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
