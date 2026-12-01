@@ -7,10 +7,14 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 ## Features
 
 - Paste code and select a language for a review.
-- Scan up to 12 supported source files from a public GitHub repository's default branch.
+- Connect GitHub with OAuth and choose a repository from a picker instead of typing `owner/repo`.
+- Scan up to 12 supported source files from a connected repository's default branch.
 - Detect common hardcoded secrets, unsafe `eval`/`exec`, SQL string interpolation, broad Python exception handlers, debug prints, TODO/FIXME comments, long Python functions and Python syntax errors.
 - Optional Gemini enrichment; deterministic analysis works without an AI key.
 - Severity filters, code-quality score and saved review history.
+- User accounts with bcrypt password hashing and JWT bearer tokens.
+- Private, per-user review history; users cannot read each other's reviews.
+- GitHub sign-in or account linking with an encrypted, per-user access token.
 - FastAPI backend, Next.js/TypeScript frontend, SQLAlchemy persistence and Docker Compose PostgreSQL setup.
 
 ## Architecture
@@ -21,11 +25,10 @@ Browser (Next.js + TypeScript + Tailwind)
                 | HTTP / JSON
                 v
         FastAPI REST API
-          /          \
-         v            v
- Static analyzer   Optional Gemini API
-         |
-         v
+     /      |       |       \
+Auth/JWT  Analyzer  Gemini  GitHub OAuth
+                    |
+                    v
  SQLAlchemy ORM
          |
          v
@@ -79,9 +82,47 @@ GEMINI_MODEL=gemini-2.0-flash
 
 Restart the API. Without a key, deterministic analysis remains available. Do not commit `.env` or expose API keys in frontend variables.
 
-### 4. Optional GitHub token
+### 4. Create an account
 
-Public repositories work without authentication, subject to GitHub's unauthenticated API rate limits. Set `GITHUB_TOKEN` in `backend/.env` to increase the rate limit. Only use a token with the minimum required permissions; this MVP's public-repository scan does not need private-repository access.
+The dashboard requires sign-in. Create an account with email/password or click **Continue with GitHub**. Passwords are hashed with bcrypt; the API issues a JWT bearer token stored in the browser. Review history is filtered by `user_id`, so one account cannot read another account's reviews.
+
+Set `JWT_SECRET` in `backend/.env` before deploying. Generate one with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### 5. Connect GitHub with OAuth
+
+Create a GitHub OAuth App at **Settings → Developer settings → OAuth Apps → New OAuth App**:
+
+- **Application name:** `CodeLens`
+- **Homepage URL:** `http://localhost:3000`
+- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback`
+
+For the deployed demo, add a second callback URL: `https://<your-backend-domain>/api/auth/github/callback`.
+
+Add the credentials to `backend/.env`:
+
+```env
+GITHUB_CLIENT_ID=your_client_id
+GITHUB_CLIENT_SECRET=your_client_secret
+GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
+```
+
+The OAuth flow uses a short-lived, JWT-signed `state` cookie to prevent CSRF. The returned GitHub access token is encrypted at rest with a Fernet key derived from `JWT_SECRET`, and the frontend never receives it. `GITHUB_TOKEN` remains optional as a server-wide fallback for unauthenticated public-repository scans.
+
+You can either sign in with GitHub from the login screen or click **Connect GitHub** from the dashboard to link GitHub to an existing email/password account.
+
+### Database migrations
+
+The initial schema is created automatically, but existing databases need the auth columns. From `backend/`:
+
+```bash
+alembic upgrade head
+```
+
+Migration `0001_add_auth` adds the `users` table and a nullable `reviews.user_id` column. Run it before deploying a new backend version against an existing database.
 
 ## Run with Docker Compose (PostgreSQL API)
 
@@ -114,16 +155,26 @@ pytest -q
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/health` | Health check |
+| POST | `/api/auth/register` | Create account and receive JWT |
+| POST | `/api/auth/login` | Log in and receive JWT |
+| GET | `/api/auth/me` | Current user |
+| GET | `/api/auth/github/start` | Begin GitHub sign-in (returns authorize URL) |
+| GET | `/api/auth/github/link` | Link GitHub to the signed-in user |
+| GET | `/api/auth/github/callback` | OAuth callback; redirects to the frontend with a JWT fragment |
+| GET | `/api/github/repos` | List repositories visible to the connected account |
 | POST | `/api/reviews/analyze` | Analyze pasted code |
 | POST | `/api/reviews/github` | Scan a GitHub repository |
-| GET | `/api/reviews` | List recent reviews |
-| GET | `/api/reviews/{id}` | Retrieve a review |
+| GET | `/api/reviews` | List the current user's reviews |
+| GET | `/api/reviews/{id}` | Retrieve one of the current user's reviews |
+
+All `/api/reviews/*` endpoints require `Authorization: Bearer <token>`.
 
 Example request:
 
 ```bash
 curl -X POST http://localhost:8000/api/reviews/analyze \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
   -d '{"code":"print(\"hello\")", "language":"python", "title":"Example", "use_ai":false}'
 ```
 
@@ -146,8 +197,11 @@ This project is configured for Vercel's multi-service deployment, allowing both 
 
 2. **Configure environment variables in Vercel:**
    - `DATABASE_URL` (Required) — PostgreSQL connection string
+   - `JWT_SECRET` (Required) — Long random secret for signing access tokens
    - `GEMINI_API_KEY` (Optional) — Enable AI code review
    - `GITHUB_TOKEN` (Optional) — Analyze private repositories
+   - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (Optional) — GitHub sign-in
+   - `GITHUB_OAUTH_REDIRECT_URI` (Optional) — Set to `https://<your-backend-domain>/api/auth/github/callback`
 
 3. **Vercel auto-deploys** using the included `vercel.json` configuration
 
@@ -155,7 +209,7 @@ This project is configured for Vercel's multi-service deployment, allowing both 
 After deployment, test these endpoints:
 - `https://your-project.vercel.app/` — Frontend
 - `https://your-project.vercel.app/api/health` — Backend health check
-- `https://your-project.vercel.app/api/reviews` — API endpoint
+- `https://your-project.vercel.app/api/reviews` — authenticated reviews endpoint (requires Bearer token)
 
 Run the included verification script:
 ```powershell
@@ -179,7 +233,7 @@ Run the included verification script:
 4. Use build command: `pip install -r requirements.txt`.
 5. Use start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 6. Create a managed PostgreSQL database and set `DATABASE_URL` to its **internal** connection URL. Render's URL may begin with `postgres://`; if needed use `postgresql://`.
-7. Set `FRONTEND_ORIGIN` to the deployed Vercel URL, plus optional `GEMINI_API_KEY` and `GITHUB_TOKEN`.
+7. Set `FRONTEND_ORIGIN` to the deployed Vercel URL, `JWT_SECRET` to a long random value, plus optional `GEMINI_API_KEY` and `GITHUB_TOKEN`. Run `alembic upgrade head` once against the database before serving traffic.
 
 #### Frontend — Vercel
 

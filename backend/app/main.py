@@ -1,63 +1,294 @@
-from fastapi import FastAPI, Depends, HTTPException
+import re
+import secrets
+from urllib.parse import quote, urlencode
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
+from fastapi.responses import RedirectResponse
 from sqlalchemy import desc
+from sqlalchemy.orm import Session
+
+from .ai_review import enrich_with_ai
+from .analyzer import analyze_code
+from .auth import (
+    create_access_token,
+    create_oauth_state,
+    decode_oauth_state,
+    decrypt_secret,
+    encrypt_secret,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from .config import settings
 from .database import Base, engine, get_db
-from .models import Review
-from .schemas import AnalyzeRequest, GitHubRequest
-from .analyzer import analyze_code
-from .ai_review import enrich_with_ai
-from .github import fetch_repository_files
+from .github import exchange_code_for_token, fetch_authenticated_user, fetch_repository_files, fetch_user_repositories
+from .models import Review, User
+from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, Token, UserCreate, UserOut
 
 Base.metadata.create_all(bind=engine)
-app = FastAPI(title="CodeLens API", version="1.0.0", description="AI-assisted code review and static analysis API")
+app = FastAPI(title="CodeLens API", version="1.2.0", description="AI-assisted code review and static analysis API")
 allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_origin, "http://localhost:3000"] if origin})
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-@app.get("/health")
-def health(): return {"status":"ok", "service":"codelens-api"}
+OAUTH_COOKIE = "codelens_oauth_state"
+GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
+GITHUB_SCOPES = "read:user repo"
 
-async def save_review(db: Session, title: str, source: str, source_ref: str, language: str, result: dict, ai_summary: str = ""):
-    review = Review(title=title, source=source, source_ref=source_ref, language=language, score=result["score"], findings=result["findings"], summary=(ai_summary + " " + result["summary"]).strip())
-    db.add(review); db.commit(); db.refresh(review)
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "codelens-api"}
+
+
+@app.post("/api/auth/register", response_model=Token)
+def register(request: UserCreate, db: Session = Depends(get_db)):
+    email = request.email.strip().lower()
+    username = request.username.strip()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
+    if db.query(User).filter(User.username == username).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken")
+    user = User(email=email, username=username, hashed_password=hash_password(request.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": UserOut.model_validate(user)}
+
+
+@app.post("/api/auth/login", response_model=Token)
+def login(request: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == request.email.strip().lower()).first()
+    if not user or not user.hashed_password or not verify_password(request.password, user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": UserOut.model_validate(user)}
+
+
+@app.get("/api/auth/me", response_model=UserOut)
+def me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+
+def _oauth_response(user_id: int | None = None) -> tuple[str, str]:
+    state = create_oauth_state(user_id)
+    query = urlencode({
+        "client_id": settings.github_client_id,
+        "redirect_uri": settings.github_oauth_redirect_uri,
+        "scope": GITHUB_SCOPES,
+        "state": state,
+    })
+    return f"{GITHUB_AUTHORIZE_URL}?{query}", state
+
+
+def _set_oauth_cookie(response: Response, state: str) -> None:
+    response.set_cookie(
+        OAUTH_COOKIE,
+        state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.frontend_origin.startswith("https://"),
+        path="/",
+    )
+
+
+@app.get("/api/auth/github/start")
+def github_oauth_start(response: Response):
+    """Begin GitHub sign-in for a new or existing CodeLens user."""
+    url, state = _oauth_response()
+    _set_oauth_cookie(response, state)
+    return {"url": url}
+
+
+@app.get("/api/auth/github/link")
+def github_oauth_link(response: Response, current_user: User = Depends(get_current_user)):
+    """Connect GitHub to the currently signed-in CodeLens account."""
+    url, state = _oauth_response(current_user.id)
+    _set_oauth_cookie(response, state)
+    return {"url": url}
+
+
+def _oauth_error(message: str, *, delete_cookie: bool = True) -> RedirectResponse:
+    target = f"{settings.frontend_origin.rstrip('/')}/auth/github#error={quote(message)}"
+    response = RedirectResponse(target)
+    if delete_cookie:
+        response.delete_cookie(OAUTH_COOKIE, path="/")
+    return response
+
+
+def _unique_username(db: Session, login: str, email: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9_.-]", "-", login or email.split("@")[0] or "github-user")[:45]
+    username = base
+    suffix = 1
+    while db.query(User).filter(User.username == username).first():
+        username = f"{base[:40]}-{suffix}"
+        suffix += 1
+    return username
+
+
+@app.get("/api/auth/github/callback")
+async def github_oauth_callback(request: Request, code: str | None = None, state: str | None = None,
+                                error: str | None = None, db: Session = Depends(get_db)):
+    expected_state = request.cookies.get(OAUTH_COOKIE)
+    if error:
+        return _oauth_error(f"GitHub authorization cancelled: {error}")
+    if not code or not state or not expected_state or state != expected_state:
+        return _oauth_error("GitHub OAuth state mismatch. Please try again.")
+
+    payload = decode_oauth_state(state)
+    if not payload:
+        return _oauth_error("GitHub OAuth state expired. Please try again.")
+
+    try:
+        access_token = await exchange_code_for_token(code)
+        profile = await fetch_authenticated_user(access_token)
+    except Exception as exc:
+        return _oauth_error(f"GitHub sign-in failed: {type(exc).__name__}")
+
+    github_id = str(profile.get("id", ""))
+    if not github_id:
+        return _oauth_error("GitHub did not return a user id.")
+    github_login = profile.get("login") or f"github-{github_id}"
+    email = (profile.get("email") or f"{github_login}@users.noreply.github.com").strip().lower()
+    by_github_id = db.query(User).filter(User.github_id == github_id).first()
+
+    user: User | None
+    linked_user_id = payload.get("uid")
+    if linked_user_id:
+        user = db.get(User, int(linked_user_id))
+        if not user:
+            return _oauth_error("The signed-in account no longer exists.")
+        if by_github_id and by_github_id.id != user.id:
+            return _oauth_error("That GitHub account is already linked to another user.")
+    else:
+        user = by_github_id or db.query(User).filter(User.email == email).first()
+        if not user:
+            user = User(
+                email=email,
+                username=_unique_username(db, github_login, email),
+                hashed_password=hash_password(secrets.token_urlsafe(32)),
+            )
+            db.add(user)
+        elif user.github_id and user.github_id != github_id:
+            return _oauth_error("An account with this email is linked to a different GitHub identity.")
+
+    user.github_id = github_id
+    user.github_login = github_login
+    user.github_access_token = encrypt_secret(access_token)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    target = f"{settings.frontend_origin.rstrip('/')}/auth/github#token={quote(create_access_token(user.id))}"
+    response = RedirectResponse(target)
+    response.delete_cookie(OAUTH_COOKIE, path="/")
+    return response
+
+
+@app.get("/api/github/repos", response_model=list[GitHubRepo])
+async def github_repositories(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not current_user.github_access_token:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect your GitHub account first.")
+    try:
+        token = decrypt_secret(current_user.github_access_token)
+        return await fetch_user_repositories(token)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not list GitHub repositories: {type(exc).__name__}")
+
+
+async def save_review(db: Session, user_id: int, title: str, source: str, source_ref: str, language: str,
+                      result: dict, ai_summary: str = ""):
+    review = Review(
+        user_id=user_id,
+        title=title,
+        source=source,
+        source_ref=source_ref,
+        language=language,
+        score=result["score"],
+        findings=result["findings"],
+        summary=(ai_summary + " " + result["summary"]).strip(),
+    )
+    db.add(review)
+    db.commit()
+    db.refresh(review)
     return review
 
-@app.post("/reviews/analyze")
-async def analyze(request: AnalyzeRequest, db: Session = Depends(get_db)):
+
+@app.post("/api/reviews/analyze")
+async def analyze(request: AnalyzeRequest, current_user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
     result = analyze_code(request.code, request.language)
     ai_summary = ""
-    if request.use_ai: ai_summary, result["findings"] = await enrich_with_ai(request.code, request.language, result["findings"])
-    weights = {"critical":25,"high":15,"medium":8,"low":3}
-    result["score"] = max(0, 100 - sum(weights.get(f["severity"],0) for f in result["findings"]))
-    review = await save_review(db, request.title, "paste", "", request.language, result, ai_summary)
-    return {"id":review.id,"title":review.title,"score":review.score,"findings":review.findings,"summary":review.summary,"counts":result["counts"]}
+    if request.use_ai:
+        ai_summary, result["findings"] = await enrich_with_ai(request.code, request.language, result["findings"])
+    weights = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    result["score"] = max(0, 100 - sum(weights.get(f["severity"], 0) for f in result["findings"]))
+    review = await save_review(db, current_user.id, request.title, "paste", "", request.language, result, ai_summary)
+    return {
+        "id": review.id,
+        "title": review.title,
+        "score": review.score,
+        "findings": review.findings,
+        "summary": review.summary,
+        "counts": result["counts"],
+    }
 
-@app.post("/reviews/github")
-async def analyze_github(request: GitHubRequest, db: Session = Depends(get_db)):
-    try: files = await fetch_repository_files(request.repository)
-    except Exception as exc: raise HTTPException(status_code=400, detail=f"Could not read repository: {type(exc).__name__}. Check that it is public or configure GITHUB_TOKEN.")
-    if not files: raise HTTPException(status_code=422, detail="No supported source files found in the repository.")
+
+@app.post("/api/reviews/github")
+async def analyze_github(request: GitHubRequest, current_user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    user_token = decrypt_secret(current_user.github_access_token) if current_user.github_access_token else None
+    try:
+        files = await fetch_repository_files(request.repository, access_token=user_token)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read repository: {type(exc).__name__}. Check the name and GitHub permissions.")
+    if not files:
+        raise HTTPException(status_code=422, detail="No supported source files found in the repository.")
+
     all_findings, summaries, scores = [], [], []
     for file in files:
         result = analyze_code(file["code"], file["language"])
         ai_summary = ""
-        if request.use_ai: ai_summary, result["findings"] = await enrich_with_ai(file["code"], file["language"], result["findings"])
+        if request.use_ai:
+            ai_summary, result["findings"] = await enrich_with_ai(file["code"], file["language"], result["findings"])
         for finding in result["findings"]:
             finding["file"] = file["path"]
             all_findings.append(finding)
-        summaries.append(f"{file['path']}: {result['summary']}"); scores.append(result["score"])
-    score = round(sum(scores)/len(scores))
-    result = {"score":score,"findings":all_findings,"summary":f"Reviewed {len(files)} source file(s). " + " ".join(summaries[:5])}
-    review = await save_review(db, request.repository, "github", request.repository, "mixed", result)
-    return {"id":review.id,"title":review.title,"score":review.score,"findings":review.findings,"summary":review.summary,"files_scanned":len(files)}
+        summaries.append(f"{file['path']}: {result['summary']}")
+        scores.append(result["score"])
+        if ai_summary:
+            summaries.append(ai_summary)
 
-@app.get("/reviews")
-def list_reviews(limit: int = 20, db: Session = Depends(get_db)):
-    return db.query(Review).order_by(desc(Review.created_at)).limit(min(max(limit,1),100)).all()
+    result = {
+        "score": round(sum(scores) / len(scores)),
+        "findings": all_findings,
+        "summary": f"Reviewed {len(files)} source file(s). " + " ".join(summaries[:5]),
+    }
+    review = await save_review(db, current_user.id, request.repository, "github", request.repository, "mixed", result)
+    return {
+        "id": review.id,
+        "title": review.title,
+        "score": review.score,
+        "findings": review.findings,
+        "summary": review.summary,
+        "files_scanned": len(files),
+    }
 
-@app.get("/reviews/{review_id}")
-def get_review(review_id: int, db: Session = Depends(get_db)):
-    review = db.get(Review, review_id)
-    if not review: raise HTTPException(status_code=404, detail="Review not found")
+
+@app.get("/api/reviews")
+def list_reviews(limit: int = 20, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return (
+        db.query(Review)
+        .filter(Review.user_id == current_user.id)
+        .order_by(desc(Review.created_at))
+        .limit(min(max(limit, 1), 100))
+        .all()
+    )
+
+
+@app.get("/api/reviews/{review_id}")
+def get_review(review_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    review = db.query(Review).filter(Review.id == review_id, Review.user_id == current_user.id).first()
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
     return review
