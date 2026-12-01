@@ -50,6 +50,13 @@ def _headers(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+def test_job_endpoints_require_auth():
+    client = _client()
+    assert client.post("/api/jobs/github", json={"repository": "octocat/Hello-World"}).status_code == 401
+    assert client.get("/api/jobs").status_code == 401
+    assert client.get("/api/jobs/anything").status_code == 401
+
+
 def test_github_job_is_queued_processed_and_private(monkeypatch):
     client = _client()
     account = _register(client, "job-owner@example.com", "job-owner")

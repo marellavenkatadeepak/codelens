@@ -158,6 +158,31 @@ def test_github_signin_creates_user_and_lists_repos(client, monkeypatch):
     assert repos.json()[0]["full_name"] == "octocat/Hello-World"
 
 
+def test_github_link_attaches_identity_to_existing_account(client, monkeypatch):
+    account = register(client, "linker@example.com", "linker")
+
+    async def fake_exchange(code):
+        return "gho_link_token"
+
+    async def fake_profile(token):
+        return {"id": 777777, "login": "linker-gh", "email": "linker@example.com"}
+
+    monkeypatch.setattr(main_module, "exchange_code_for_token", fake_exchange)
+    monkeypatch.setattr(main_module, "fetch_authenticated_user", fake_profile)
+
+    start = client.get("/api/auth/github/link", headers=auth_headers(account["access_token"]))
+    assert start.status_code == 200
+    state = parse_qs(urlparse(start.json()["url"]).query)["state"][0]
+    callback = client.get("/api/auth/github/callback", params={"code": "link-code", "state": state},
+                          follow_redirects=False)
+    assert callback.status_code == 307
+    token = parse_qs(urlparse(callback.headers["location"]).fragment)["token"][0]
+
+    profile = client.get("/api/auth/me", headers=auth_headers(token))
+    assert profile.json()["id"] == account["user"]["id"]
+    assert profile.json()["github_login"] == "linker-gh"
+
+
 def test_patch_added_lines_are_mapped_to_new_file_lines():
     patch = "@@ -1,2 +1,4 @@\n old line\n+API_KEY = 'abcdefghijk'\n context line\n+return eval(user_input)\n"
     rendered, line_map = patch_view(patch)

@@ -160,6 +160,8 @@ pip install -r requirements.txt
 pytest -q
 ```
 
+GitHub Actions runs the backend test suite, applies Alembic migrations and builds the Next.js app on every push and pull request to `main`. Dependabot opens weekly dependency update PRs for pip, npm and GitHub Actions.
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |
