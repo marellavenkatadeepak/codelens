@@ -132,7 +132,7 @@ The initial schema is created automatically, but existing databases need the aut
 alembic upgrade head
 ```
 
-Migrations `0001_add_auth`, `0002_add_review_meta` and `0003_add_jobs` add accounts, review ownership, pull-request metadata and the background job table. Run `alembic upgrade head` before deploying a new backend version against an existing database.
+Migrations `0001_add_auth`, `0002_add_review_meta` and `0003_add_jobs` add accounts, review ownership, pull-request metadata and the background job table. The API also applies pending migrations on startup, so deployments pick up schema changes automatically. Set `CODELENS_SKIP_MIGRATIONS=1` only in controlled test environments that manage their own schema.
 
 ## Run with Docker Compose (PostgreSQL API)
 

@@ -1,9 +1,14 @@
+import logging
+import os
 import re
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from alembic import command
+from alembic.config import Config
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from sqlalchemy import desc
@@ -27,10 +32,23 @@ from .models import Review, User
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
 Base.metadata.create_all(bind=engine)
+logger = logging.getLogger(__name__)
+
+
+def _run_migrations() -> None:
+    """Bring existing databases up to date on startup (idempotent)."""
+    if os.getenv("CODELENS_SKIP_MIGRATIONS") == "1":
+        return
+    backend_dir = Path(__file__).resolve().parent.parent
+    config = Config(str(backend_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_dir / "migrations"))
+    command.upgrade(config, "head")
+    logger.info("Database migrations are up to date")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    _run_migrations()
     jobs.start_worker()
     try:
         yield
@@ -230,22 +248,26 @@ async def analyze_pull_request(request: PullRequestRequest, current_user: User =
 
 
 @app.post("/api/jobs/github", status_code=status.HTTP_202_ACCEPTED)
-def queue_github_job(request: GitHubRequest, current_user: User = Depends(get_current_user),
-                     db: Session = Depends(get_db)):
+def queue_github_job(request: GitHubRequest, background_tasks: BackgroundTasks,
+                     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     job = jobs.enqueue_job(db, current_user.id, "github_scan",
                            {"repository": request.repository, "use_ai": request.use_ai})
+    if os.getenv("CODELENS_DISABLE_WORKER") != "1":
+        background_tasks.add_task(jobs.process_one)
     return jobs.job_to_dict(job)
 
 
 @app.post("/api/jobs/pull-request", status_code=status.HTTP_202_ACCEPTED)
-def queue_pull_request_job(request: PullRequestRequest, current_user: User = Depends(get_current_user),
-                           db: Session = Depends(get_db)):
+def queue_pull_request_job(request: PullRequestRequest, background_tasks: BackgroundTasks,
+                           current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     job = jobs.enqueue_job(db, current_user.id, "pull_request", {
         "repository": request.repository,
         "pull_number": request.pull_number,
         "use_ai": request.use_ai,
         "post_comments": request.post_comments,
     })
+    if os.getenv("CODELENS_DISABLE_WORKER") != "1":
+        background_tasks.add_task(jobs.process_one)
     return jobs.job_to_dict(job)
 
 

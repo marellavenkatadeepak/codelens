@@ -8,6 +8,7 @@ _db_file.close()
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_file.name}"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["CODELENS_DISABLE_WORKER"] = "1"
+os.environ["CODELENS_SKIP_MIGRATIONS"] = "1"
 
 import pytest
 from fastapi.testclient import TestClient

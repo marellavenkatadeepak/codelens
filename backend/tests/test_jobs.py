@@ -7,6 +7,7 @@ _db_file.close()
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{_db_file.name}")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 os.environ.setdefault("CODELENS_DISABLE_WORKER", "1")
+os.environ.setdefault("CODELENS_SKIP_MIGRATIONS", "1")
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
