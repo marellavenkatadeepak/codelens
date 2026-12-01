@@ -10,7 +10,9 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 - Connect GitHub with OAuth and choose a repository from a picker instead of typing `owner/repo`.
 - Scan up to 12 supported source files from a connected repository's default branch.
 - Review a pull request's added lines with inline annotations and optionally post findings as GitHub review comments.
-- Detect common hardcoded secrets, unsafe `eval`/`exec`, SQL string interpolation, broad Python exception handlers, debug prints, TODO/FIXME comments, long Python functions and Python syntax errors.
+- Detect common hardcoded secrets, exposed private keys, unsafe `eval`/`exec`, SQL string interpolation, debug output and TODO/FIXME comments.
+- Apply language-specific security rules for Python (shell calls, unsafe deserialization, disabled TLS verification), JavaScript/TypeScript (HTML injection, dynamic functions, tokens in web storage), Java (process execution, concatenated SQL), Go (commands, weak hashes, insecure TLS) and Ruby (unsafe YAML, interpolated shell commands).
+- Flag long Python functions and Python syntax errors.
 - Optional Gemini enrichment; deterministic analysis works without an AI key.
 - Severity filters, code-quality score and saved review history.
 - User accounts with bcrypt password hashing and JWT bearer tokens.
