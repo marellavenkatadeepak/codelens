@@ -4,7 +4,7 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 
 > **Important:** CodeLens does not execute submitted code. Static-analysis rules are heuristics, not a guarantee that code is safe or bug-free. AI findings can be incorrect; verify every recommendation.
 
-**Live demo:** [codelens-rosy.vercel.app](https://codelens-rosy.vercel.app) · **API health:** [codelens-rosy.vercel.app/api/health](https://codelens-rosy.vercel.app/api/health) · **Database:** Neon PostgreSQL
+**Live demo:** [codelens-rosy.vercel.app](https://codelens-rosy.vercel.app) · **API health:** [codelens-api-chi.vercel.app/health](https://codelens-api-chi.vercel.app/health) · **Database:** Neon PostgreSQL
 
 ## Features
 
