@@ -4,7 +4,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode
 
 from alembic import command
 from alembic.config import Config
@@ -56,8 +56,33 @@ async def lifespan(_: FastAPI):
         jobs.stop_worker()
 
 
+class VercelRewritePathMiddleware:
+    """Restore the original path that Vercel places in a rewrite query parameter."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            pairs = parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+            original = None
+            kept = []
+            for key, value in pairs:
+                if key == "__vercel_path":
+                    original = value
+                else:
+                    kept.append((key, value))
+            if original is not None:
+                scope = dict(scope)
+                scope["path"] = "/" + original.lstrip("/")
+                scope["raw_path"] = scope["path"].encode("utf-8")
+                scope["query_string"] = urlencode(kept).encode("latin-1")
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="CodeLens API", version="1.3.0", description="AI-assisted code review and static analysis API",
               lifespan=lifespan)
+app.add_middleware(VercelRewritePathMiddleware)
 allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_origin, "http://localhost:3000"] if origin})
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 

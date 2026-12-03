@@ -4,6 +4,8 @@ CodeLens is a full-stack portfolio project that combines deterministic static an
 
 > **Important:** CodeLens does not execute submitted code. Static-analysis rules are heuristics, not a guarantee that code is safe or bug-free. AI findings can be incorrect; verify every recommendation.
 
+**Live demo:** [codelens-rosy.vercel.app](https://codelens-rosy.vercel.app) · **API health:** [codelens-rosy.vercel.app/api/health](https://codelens-rosy.vercel.app/api/health) · **Database:** Neon PostgreSQL
+
 ## Features
 
 - Paste code and select a language for a review.
@@ -197,41 +199,35 @@ curl -X POST http://localhost:8000/api/reviews/analyze \
 
 ## Deployment
 
-### Vercel Multi-Service Deployment (Recommended)
+### Verified Vercel + Neon Deployment
 
-This project is configured for Vercel's multi-service deployment, allowing both backend and frontend to be deployed together as a single project.
+The live demo runs as two Vercel projects backed by Neon PostgreSQL:
 
-**Prerequisites:**
-- Vercel account connected to your GitHub repository
-- PostgreSQL database (Vercel Postgres, Supabase, Neon, or similar)
+| Component | URL |
+|---|---|
+| Frontend (`codelens`) | https://codelens-rosy.vercel.app |
+| Backend (`codelens-api`) | https://codelens-api-chi.vercel.app |
+| Health | https://codelens-api-chi.vercel.app/health |
+| Database | Neon project `codelens` (`aws-ap-southeast-1`) |
 
-**Quick Deploy:**
+The backend is a Vercel Python 3.12 serverless function (`backend/api/index.py`, `backend/vercel.json`). It restores the original path that Vercel places in a rewrite query parameter, so FastAPI routes work unchanged. The frontend is a Next.js app that reads its API base from `NEXT_PUBLIC_API_URL`.
 
-1. **Push to GitHub:**
-   ```bash
-   git push origin main
-   ```
+**Backend environment variables (`codelens-api`):**
+- `DATABASE_URL` (Required) — PostgreSQL connection string
+- `JWT_SECRET` (Required) — long random secret for signing access tokens
+- `FRONTEND_ORIGIN` (Required in production) — the dashboard origin, e.g. `https://codelens-rosy.vercel.app`
+- `CODELENS_DISABLE_WORKER=1` (Required on serverless) — disables the in-process job poller
+- `GEMINI_API_KEY` (Optional) — enables AI enrichment; deterministic analysis works without it
+- `GITHUB_TOKEN` (Optional) — analyze repositories without a GitHub login
+- `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (Optional) — GitHub sign-in
+- `GITHUB_OAUTH_REDIRECT_URI` (Optional) — `https://<backend-domain>/api/auth/github/callback`
 
-2. **Configure environment variables in Vercel:**
-   - `DATABASE_URL` (Required) — PostgreSQL connection string
-   - `JWT_SECRET` (Required) — Long random secret for signing access tokens
-   - `GEMINI_API_KEY` (Optional) — Enable AI code review
-   - `GITHUB_TOKEN` (Optional) — Analyze private repositories
-   - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (Optional) — GitHub sign-in
-   - `GITHUB_OAUTH_REDIRECT_URI` (Optional) — Set to `https://<your-backend-domain>/api/auth/github/callback`
+**Frontend environment variable (`codelens`):**
+- `NEXT_PUBLIC_API_URL` — the backend origin, e.g. `https://codelens-api-chi.vercel.app`
 
-3. **Vercel auto-deploys** using the included `vercel.json` configuration
+**Verification:** the live deployment was checked for health, registration, login, a deterministic paste review (4 findings: 2 critical, 1 medium, 1 low), authenticated review history, and `401` on unauthenticated access, plus the browser flow (sign-in, run review, findings and score). The database schema is created and migrated on startup.
 
-**Verification:**
-After deployment, test these endpoints:
-- `https://your-project.vercel.app/` — Frontend
-- `https://your-project.vercel.app/api/health` — Backend health check
-- `https://your-project.vercel.app/api/reviews` — authenticated reviews endpoint (requires Bearer token)
-
-Run the included verification script:
-```powershell
-.\verify-deployment.ps1
-```
+> The root `vercel.json` describes a multi-service setup, but Vercel currently deploys this project with `frontend` as its Root Directory. The verified production path is the two-project layout above.
 
 **📖 Detailed Setup Guide:** See [`VERCEL_SETUP.md`](VERCEL_SETUP.md) for complete deployment instructions, database setup, troubleshooting, and monitoring.
 
