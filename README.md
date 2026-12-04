@@ -1,67 +1,221 @@
-# CodeLens — AI-assisted code review
+# CodeLens — AI-Assisted Code Review Platform
 
-CodeLens is a full-stack portfolio project that combines deterministic static analysis with optional Gemini-powered review. It can analyze pasted source code, inspect a public GitHub repository, assign a heuristic quality score, explain findings, and save review history.
+[![CI](https://github.com/marellavenkatadeepak/codelens/actions/workflows/ci.yml/badge.svg)](https://github.com/marellavenkatadeepak/codelens/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Important:** CodeLens does not execute submitted code. Static-analysis rules are heuristics, not a guarantee that code is safe or bug-free. AI findings can be incorrect; verify every recommendation.
+CodeLens is a full-stack code-review platform that combines **deterministic static analysis** with **optional Gemini-powered review**. It analyzes pasted source code, scans public or connected GitHub repositories, reviews pull-request diffs, assigns a heuristic quality score, explains every finding, and stores private, per-user review history.
 
-**Live demo:** [codelens-rosy.vercel.app](https://codelens-rosy.vercel.app) · **API health:** [codelens-api-chi.vercel.app/health](https://codelens-api-chi.vercel.app/health) · **Database:** Neon PostgreSQL
+> **Safety note:** CodeLens never executes submitted code. Static-analysis rules are heuristics, not a guarantee that code is safe or bug-free. AI findings can be incorrect — verify every recommendation before acting on it.
+
+**Live demo:** [codelens-rosy.vercel.app](https://codelens-rosy.vercel.app)  
+**API health:** [codelens-api-chi.vercel.app/health](https://codelens-api-chi.vercel.app/health)  
+**Database:** Neon PostgreSQL (`aws-ap-southeast-1`)
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Repository Layout](#repository-layout)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Configuration](#configuration)
+- [Database & Migrations](#database--migrations)
+- [GitHub OAuth](#github-oauth)
+- [Background Jobs](#background-jobs)
+- [API Reference](#api-reference)
+- [Testing](#testing)
+- [CI/CD & Dependency Automation](#cicd--dependency-automation)
+- [Deployment](#deployment)
+- [Security & Limitations](#security--limitations)
+- [Work Log](#work-log)
+- [License](#license)
+
+---
 
 ## Features
 
-- Paste code and select a language for a review.
-- Connect GitHub with OAuth and choose a repository from a picker instead of typing `owner/repo`.
-- Scan up to 12 supported source files from a connected repository's default branch.
-- Review a pull request's added lines with inline annotations and optionally post findings as GitHub review comments.
-- Queue large repository/PR scans as durable background jobs and follow their status in the dashboard.
-- Detect common hardcoded secrets, exposed private keys, unsafe `eval`/`exec`, SQL string interpolation, debug output and TODO/FIXME comments.
-- Apply language-specific security rules for Python (shell calls, unsafe deserialization, disabled TLS verification), JavaScript/TypeScript (HTML injection, dynamic functions, tokens in web storage), Java (process execution, concatenated SQL), Go (commands, weak hashes, insecure TLS) and Ruby (unsafe YAML, interpolated shell commands).
-- Flag long Python functions and Python syntax errors.
-- Optional Gemini enrichment; deterministic analysis works without an AI key.
-- Severity filters, code-quality score and saved review history.
-- User accounts with bcrypt password hashing and JWT bearer tokens.
-- Private, per-user review history; users cannot read each other's reviews.
-- GitHub sign-in or account linking with an encrypted, per-user access token.
-- FastAPI backend, Next.js/TypeScript frontend, SQLAlchemy persistence and Docker Compose PostgreSQL setup.
+### Review capabilities
+
+- **Paste-and-review:** submit a snippet, choose a language, and get findings with severity, location and remediation guidance.
+- **Repository scanning:** connect GitHub with OAuth and pick a repository from a live picker; scan up to 12 supported source files from the default branch.
+- **Pull-request review:** analyze only the added lines of a PR diff, annotate them, and optionally post findings back as GitHub review comments.
+- **Durable background jobs:** queue large repository or PR scans, poll job status, and render the result automatically when complete.
+- **Explainable scoring:** every review returns a 0–100 quality score, severity counts and human-readable findings.
+
+### Detection rules
+
+| Category | Examples |
+|---|---|
+| Secrets | Hardcoded API keys, tokens, passwords, exposed private keys |
+| Injection | `eval` / `exec`, SQL string interpolation, unsafe deserialization |
+| Python | Shell calls (`os.system`, `subprocess` with `shell=True`), disabled TLS verification, long functions, syntax errors |
+| JavaScript / TypeScript | HTML injection, dynamic function construction, tokens in web storage |
+| Java | Process execution, concatenated SQL |
+| Go | Command execution, weak hashes, insecure TLS |
+| Ruby | Unsafe YAML loading, interpolated shell commands |
+| Hygiene | Debug output, `TODO` / `FIXME` markers |
+
+### Platform
+
+- Optional **Gemini enrichment** — deterministic analysis works with no API key.
+- **Accounts & auth:** bcrypt password hashing, JWT bearer tokens, private per-user history.
+- **GitHub sign-in or account linking**, with the GitHub access token encrypted at rest (Fernet, derived from `JWT_SECRET`); the browser never receives it.
+- **Severity filters**, quality score and saved review history in the dashboard.
+- **FastAPI + SQLAlchemy** backend, **Next.js + TypeScript + Tailwind** frontend.
+- **Docker Compose** PostgreSQL stack for local parity with production.
+
+---
+
+## Tech Stack
+
+### Backend
+
+| Package | Version | Role |
+|---|---|---|
+| `fastapi` | 0.165.0 | REST API framework |
+| `uvicorn[standard]` | 0.55.0 | ASGI server |
+| `sqlalchemy` | 2.0.40 | ORM and persistence |
+| `psycopg[binary]` | 3.3.9 | PostgreSQL driver (psycopg 3) |
+| `alembic` | 1.14.0 | Schema migrations |
+| `pydantic-settings` | 2.16.3 | Typed configuration |
+| `httpx` | 0.29.0 | Outbound GitHub / Gemini calls |
+| `PyJWT` | 2.15.1 | Access tokens and OAuth state |
+| `bcrypt` | 4.2.1 | Password hashing |
+| `cryptography` | 44.0.0 | Fernet token encryption |
+| `pytest` | 8.3.5 | Test runner |
+
+Runtime: **Python 3.12** on Vercel (`.python-version`), Python 3.11+ locally.
+
+### Frontend
+
+| Package | Version | Role |
+|---|---|---|
+| `next` | 16.4.6 | React framework (App Router, Turbopack) |
+| `react` / `react-dom` | 19.x | UI runtime |
+| `typescript` | 7.0.2 | Type checking |
+| `tailwindcss` | 3.4.17 | Styling |
+| `lucide-react` | 1.84.0 | Icons |
+| `postcss` / `autoprefixer` | 8.5.34 / 10.4.20 | CSS pipeline |
+
+Runtime: **Node.js 20.9+** (Next.js 16 minimum), npm 10+.
+
+### Infrastructure
+
+- **Vercel** — two projects: `codelens` (Next.js) and `codelens-api` (Python serverless).
+- **Neon PostgreSQL** — managed database.
+- **GitHub Actions** — CI (tests, migrations, frontend build).
+- **Dependabot** — weekly pip, npm and GitHub Actions updates.
+
+---
 
 ## Architecture
 
 ```text
-Browser (Next.js + TypeScript + Tailwind)
-                |
-                | HTTP / JSON
-                v
-        FastAPI REST API
-     /      |       |       \
-Auth/JWT  Analyzer  Gemini  GitHub OAuth
-                    |
-                    v
- SQLAlchemy ORM
-         |
-         v
- SQLite (local) / PostgreSQL (Docker or hosted)
+Browser (Next.js 16 + React 19 + TypeScript + Tailwind)
+                    │
+                    │ HTTPS / JSON + JWT
+                    ▼
+            FastAPI REST API
+      ┌─────────┬──────────┬──────────┬───────────┐
+   Auth/JWT  Analyzer   Gemini   GitHub OAuth  Jobs
+                    │
+                    ▼
+             SQLAlchemy ORM
+                    │
+                    ▼
+      SQLite (local) / PostgreSQL (Docker, Neon)
 ```
 
-## Run locally (quickest: SQLite)
+- The API is stateless apart from the database, so it runs on Vercel Functions, Render or any container platform.
+- The analyzer is pure Python and has no network dependency; GitHub and Gemini are optional integrations.
+- The frontend reads its API origin from `NEXT_PUBLIC_API_URL` at build time.
 
-Requirements: Python 3.11+, Node.js 18+, npm.
+---
 
-### 1. Start the API
+## Repository Layout
+
+```text
+backend/
+  api/index.py          Vercel Python serverless entrypoint
+  app/
+    main.py             FastAPI app, routes, CORS, Vercel path middleware
+    auth.py             Registration, login, JWT, GitHub OAuth
+    analyzer.py         Deterministic static-analysis rules
+    ai_review.py        Optional Gemini enrichment
+    github.py           GitHub REST client (repos, files, PRs)
+    pull_request.py     PR diff parsing and comment posting
+    jobs.py             Durable background job queue + worker
+    review_service.py   Review orchestration and persistence
+    models.py           SQLAlchemy models
+    schemas.py          Pydantic request/response models
+    database.py         Engine and session management
+    config.py           Settings
+  migrations/versions/  Alembic revisions 0001–0003
+  tests/                Pytest suite (18 tests)
+  requirements.txt
+  vercel.json           Serverless function + rewrite config
+  Dockerfile
+frontend/
+  app/                  Next.js App Router pages
+  components/           Dashboard, auth panel, GitHub icon
+  lib/                  API client and auth helpers
+  package.json
+.github/
+  workflows/ci.yml      Backend tests + migrations + frontend build
+  dependabot.yml
+docker-compose.yml      API + PostgreSQL 16
+vercel.json             Legacy multi-service descriptor
+```
+
+---
+
+## Prerequisites
+
+| Requirement | Version |
+|---|---|
+| Python | 3.11+ (3.12 recommended) |
+| Node.js | 20.9+ |
+| npm | 10+ |
+| PostgreSQL | Optional — SQLite is the local default |
+| Docker Desktop | Optional — for the Compose stack |
+| Gemini API key | Optional — enables AI enrichment |
+| GitHub OAuth app | Optional — enables GitHub sign-in and repo scans |
+
+---
+
+## Quick Start
+
+### 1. Backend (SQLite)
 
 ```bash
 cd backend
 python -m venv .venv
-# Windows PowerShell:
+
+# Windows PowerShell
 .venv\Scripts\Activate.ps1
-# macOS/Linux:
+# macOS / Linux
 # source .venv/bin/activate
+
 pip install -r requirements.txt
-copy .env.example .env  # Windows; macOS/Linux: cp .env.example .env
+copy .env.example .env        # Windows
+# cp .env.example .env        # macOS / Linux
+
 uvicorn app.main:app --reload --port 8000
 ```
 
-The API is at `http://localhost:8000`; interactive API docs are at `http://localhost:8000/docs`.
+- API: <http://localhost:8000>
+- Interactive docs: <http://localhost:8000/docs>
+- Health: <http://localhost:8000/health>
 
-### 2. Start the frontend (new terminal)
+The schema is created automatically on startup, and pending Alembic migrations are applied.
+
+### 2. Frontend
 
 ```bash
 cd frontend
@@ -69,82 +223,36 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open <http://localhost:3000>.
 
-The frontend defaults to `http://localhost:8000`. To change it, create `frontend/.env.local`:
+Point the dashboard at a different API by creating `frontend/.env.local`:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-### 3. Enable optional AI review
+### 3. Create an account
 
-Add a Gemini API key to `backend/.env`:
+The dashboard requires sign-in. Register with email/password or click **Continue with GitHub**. Passwords are bcrypt-hashed and the API issues a JWT bearer token stored in the browser. Review history is filtered by `user_id`, so accounts cannot read each other's reviews.
+
+### 4. Optional AI review
+
+Add a Gemini key to `backend/.env` and restart:
 
 ```env
 GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-2.0-flash
 ```
 
-Restart the API. Without a key, deterministic analysis remains available. Do not commit `.env` or expose API keys in frontend variables.
+Without a key, deterministic analysis remains fully available.
 
-### 4. Create an account
-
-The dashboard requires sign-in. Create an account with email/password or click **Continue with GitHub**. Passwords are hashed with bcrypt; the API issues a JWT bearer token stored in the browser. Review history is filtered by `user_id`, so one account cannot read another account's reviews.
-
-Set `JWT_SECRET` in `backend/.env` before deploying. Generate one with:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-### 5. Connect GitHub with OAuth
-
-Create a GitHub OAuth App at **Settings → Developer settings → OAuth Apps → New OAuth App**:
-
-- **Application name:** `CodeLens`
-- **Homepage URL:** `http://localhost:3000`
-- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback`
-
-For the deployed demo, add a second callback URL: `https://<your-backend-domain>/api/auth/github/callback`.
-
-Add the credentials to `backend/.env`:
-
-```env
-GITHUB_CLIENT_ID=your_client_id
-GITHUB_CLIENT_SECRET=your_client_secret
-GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
-```
-
-The OAuth flow uses a short-lived, JWT-signed `state` cookie to prevent CSRF. The returned GitHub access token is encrypted at rest with a Fernet key derived from `JWT_SECRET`, and the frontend never receives it. `GITHUB_TOKEN` remains optional as a server-wide fallback for unauthenticated public-repository scans.
-
-You can either sign in with GitHub from the login screen or click **Connect GitHub** from the dashboard to link GitHub to an existing email/password account.
-
-### Background jobs
-
-Tick **Run in background** before reviewing a repository or pull request. The API stores the job in the `jobs` table and returns `202`; an in-process worker claims queued jobs, runs the review and stores the result. The dashboard polls `/api/jobs/{id}` and renders the completed review automatically.
-
-Set `CODELENS_DISABLE_WORKER=1` when running the API in environments where a long-lived worker is inappropriate (for example, serverless). For a multi-instance production deployment, replace the built-in poller with Celery/RQ and Redis; the job table and endpoints stay the same.
-
-### Database migrations
-
-The initial schema is created automatically, but existing databases need the auth columns. From `backend/`:
-
-```bash
-alembic upgrade head
-```
-
-Migrations `0001_add_auth`, `0002_add_review_meta` and `0003_add_jobs` add accounts, review ownership, pull-request metadata and the background job table. The API also applies pending migrations on startup, so deployments pick up schema changes automatically. Set `CODELENS_SKIP_MIGRATIONS=1` only in controlled test environments that manage their own schema.
-
-## Run with Docker Compose (PostgreSQL API)
-
-From the repository root:
+### 5. Docker Compose (PostgreSQL)
 
 ```bash
 docker compose up --build
 ```
 
-Then run the frontend separately:
+This starts PostgreSQL 16 and the API on port `8000`. Run the frontend separately:
 
 ```bash
 cd frontend
@@ -152,9 +260,127 @@ npm install
 npm run dev
 ```
 
-For AI in Compose, export `GEMINI_API_KEY` before running `docker compose up` or add it to a root `.env` file. The compose stack starts PostgreSQL and the API.
+---
 
-## Tests
+## Configuration
+
+### Backend (`backend/.env`)
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | Production | `sqlite:///./codelens.db` | SQLAlchemy connection string |
+| `JWT_SECRET` | Production | `dev-only-change-me` | Signs JWTs and derives the Fernet key |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `10080` | Access-token lifetime (7 days) |
+| `FRONTEND_ORIGIN` | Production | `http://localhost:3000` | Allowed CORS origin |
+| `GEMINI_API_KEY` | No | — | Enables Gemini enrichment |
+| `GEMINI_MODEL` | No | `gemini-2.0-flash` | Gemini model id |
+| `GITHUB_TOKEN` | No | — | Server-wide token for unauthenticated public repo scans |
+| `GITHUB_CLIENT_ID` | No | — | GitHub OAuth app client id |
+| `GITHUB_CLIENT_SECRET` | No | — | GitHub OAuth app secret |
+| `GITHUB_OAUTH_REDIRECT_URI` | No | `http://localhost:8000/api/auth/github/callback` | OAuth callback |
+| `CODELENS_DISABLE_WORKER` | Serverless | — | Set `1` to disable the in-process job poller |
+| `CODELENS_SKIP_MIGRATIONS` | No | — | Set `1` only for controlled test databases |
+
+Generate a production secret:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### Frontend (`frontend/.env.local` or Vercel env)
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | Public backend origin, no trailing slash |
+
+Never commit `.env` files or API keys. Only `.env.example` is tracked.
+
+---
+
+## Database & Migrations
+
+Local development defaults to SQLite. Production uses Neon PostgreSQL.
+
+```bash
+cd backend
+alembic upgrade head
+```
+
+| Revision | Purpose |
+|---|---|
+| `0001_add_auth` | Users, password hashes, GitHub identity |
+| `0002_add_review_meta` | Review ownership and pull-request metadata |
+| `0003_add_jobs` | Durable background job table |
+
+Migrations are applied automatically on API startup. Set `CODELENS_SKIP_MIGRATIONS=1` only when an external process owns the schema.
+
+---
+
+## GitHub OAuth
+
+Create an OAuth App under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**:
+
+- **Application name:** `CodeLens`
+- **Homepage URL:** `http://localhost:3000` (and the deployed dashboard URL)
+- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback` (and `https://<backend-domain>/api/auth/github/callback`)
+
+Then set:
+
+```env
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
+```
+
+The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
+
+---
+
+## Background Jobs
+
+Tick **Run in background** before scanning a repository or pull request. The API stores the job in the `jobs` table and returns `202`; an in-process worker claims queued jobs, runs the review and stores the result. The dashboard polls `/api/jobs/{id}` and renders the review when it completes.
+
+- On Vercel serverless, set `CODELENS_DISABLE_WORKER=1` — long-lived pollers are not appropriate there.
+- For multi-instance production, replace the poller with Celery/RQ + Redis; the job table and endpoints stay the same.
+
+---
+
+## API Reference
+
+All `/api/reviews/*` and `/api/jobs/*` endpoints require `Authorization: Bearer <token>`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Health check |
+| `POST` | `/api/auth/register` | Create account and receive JWT |
+| `POST` | `/api/auth/login` | Log in and receive JWT |
+| `GET` | `/api/auth/me` | Current user |
+| `GET` | `/api/auth/github/start` | Begin GitHub sign-in (returns authorize URL) |
+| `GET` | `/api/auth/github/link` | Link GitHub to the signed-in user |
+| `GET` | `/api/auth/github/callback` | OAuth callback; redirects with a JWT fragment |
+| `GET` | `/api/github/repos` | Repositories visible to the connected account |
+| `POST` | `/api/reviews/analyze` | Analyze pasted code |
+| `POST` | `/api/reviews/github` | Scan a GitHub repository |
+| `POST` | `/api/reviews/pull-request` | Review PR added lines; optionally post comments |
+| `POST` | `/api/jobs/github` | Queue a repository scan (`202`) |
+| `POST` | `/api/jobs/pull-request` | Queue a pull-request review (`202`) |
+| `GET` | `/api/jobs` | List the current user's jobs |
+| `GET` | `/api/jobs/{id}` | Poll one job's status and result |
+| `GET` | `/api/reviews` | List the current user's reviews |
+| `GET` | `/api/reviews/{id}` | Retrieve one of the current user's reviews |
+
+### Example
+
+```bash
+curl -X POST http://localhost:8000/api/reviews/analyze \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"code":"print(\"hello\")","language":"python","title":"Example","use_ai":false}'
+```
+
+---
+
+## Testing
 
 ```bash
 cd backend
@@ -162,46 +388,35 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-GitHub Actions runs the backend test suite, applies Alembic migrations and builds the Next.js app on every push and pull request to `main`. Dependabot opens weekly dependency update PRs for pip, npm and GitHub Actions.
+The suite covers the analyzer rules, authentication and ownership, GitHub PR mapping, and the background job lifecycle.
 
-## API endpoints
+Current status: **18 passed**.
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/health` | Health check |
-| POST | `/api/auth/register` | Create account and receive JWT |
-| POST | `/api/auth/login` | Log in and receive JWT |
-| GET | `/api/auth/me` | Current user |
-| GET | `/api/auth/github/start` | Begin GitHub sign-in (returns authorize URL) |
-| GET | `/api/auth/github/link` | Link GitHub to the signed-in user |
-| GET | `/api/auth/github/callback` | OAuth callback; redirects to the frontend with a JWT fragment |
-| GET | `/api/github/repos` | List repositories visible to the connected account |
-| POST | `/api/reviews/analyze` | Analyze pasted code |
-| POST | `/api/reviews/github` | Scan a GitHub repository |
-| POST | `/api/reviews/pull-request` | Review PR added lines; optionally post inline comments |
-| POST | `/api/jobs/github` | Queue a repository scan (returns `202`) |
-| POST | `/api/jobs/pull-request` | Queue a pull-request review (returns `202`) |
-| GET | `/api/jobs` | List the current user's jobs |
-| GET | `/api/jobs/{id}` | Poll one job's status and result |
-| GET | `/api/reviews` | List the current user's reviews |
-| GET | `/api/reviews/{id}` | Retrieve one of the current user's reviews |
-
-All `/api/reviews/*` endpoints require `Authorization: Bearer <token>`.
-
-Example request:
+Frontend verification:
 
 ```bash
-curl -X POST http://localhost:8000/api/reviews/analyze \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{"code":"print(\"hello\")", "language":"python", "title":"Example", "use_ai":false}'
+cd frontend
+npm run build
 ```
+
+---
+
+## CI/CD & Dependency Automation
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+
+1. **Backend** — install dependencies, apply Alembic migrations against SQLite, run `pytest -q`.
+2. **Frontend** — `npm ci`, then a production `next build` (which includes TypeScript checking).
+
+Dependabot checks **pip**, **npm** and **GitHub Actions** weekly, with a limit of five open PRs per ecosystem.
+
+---
 
 ## Deployment
 
-### Verified Vercel + Neon Deployment
+### Verified Vercel + Neon deployment
 
-The live demo runs as two Vercel projects backed by Neon PostgreSQL:
+The live demo runs as **two Vercel projects** backed by Neon PostgreSQL:
 
 | Component | URL |
 |---|---|
@@ -210,63 +425,100 @@ The live demo runs as two Vercel projects backed by Neon PostgreSQL:
 | Health | https://codelens-api-chi.vercel.app/health |
 | Database | Neon project `codelens` (`aws-ap-southeast-1`) |
 
-The backend is a Vercel Python 3.12 serverless function (`backend/api/index.py`, `backend/vercel.json`). It restores the original path that Vercel places in a rewrite query parameter, so FastAPI routes work unchanged. The frontend is a Next.js app that reads its API base from `NEXT_PUBLIC_API_URL`.
+The backend is a **Vercel Python 3.12 serverless function** (`backend/api/index.py`, `backend/vercel.json`). It restores the original path that Vercel places in a rewrite query parameter, so FastAPI routes work unchanged. The frontend is a Next.js app that reads its API base from `NEXT_PUBLIC_API_URL`.
 
-**Backend environment variables (`codelens-api`):**
-- `DATABASE_URL` (Required) — PostgreSQL connection string
-- `JWT_SECRET` (Required) — long random secret for signing access tokens
-- `FRONTEND_ORIGIN` (Required in production) — the dashboard origin, e.g. `https://codelens-rosy.vercel.app`
-- `CODELENS_DISABLE_WORKER=1` (Required on serverless) — disables the in-process job poller
-- `GEMINI_API_KEY` (Optional) — enables AI enrichment; deterministic analysis works without it
-- `GITHUB_TOKEN` (Optional) — analyze repositories without a GitHub login
-- `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (Optional) — GitHub sign-in
-- `GITHUB_OAUTH_REDIRECT_URI` (Optional) — `https://<backend-domain>/api/auth/github/callback`
+### Backend environment variables (`codelens-api`)
 
-**Frontend environment variable (`codelens`):**
-- `NEXT_PUBLIC_API_URL` — the backend origin, e.g. `https://codelens-api-chi.vercel.app`
+| Variable | Required | Value |
+|---|---|---|
+| `DATABASE_URL` | Yes | Neon pooled PostgreSQL URL |
+| `JWT_SECRET` | Yes | Long random secret |
+| `FRONTEND_ORIGIN` | Yes | `https://codelens-rosy.vercel.app` |
+| `CODELENS_DISABLE_WORKER` | Yes | `1` |
+| `GEMINI_API_KEY` | Optional | Enables AI enrichment |
+| `GITHUB_TOKEN` | Optional | Public repo scans without login |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional | GitHub sign-in |
+| `GITHUB_OAUTH_REDIRECT_URI` | Optional | `https://<backend-domain>/api/auth/github/callback` |
 
-**Verification:** the live deployment was checked for health, registration, login, a deterministic paste review (4 findings: 2 critical, 1 medium, 1 low), authenticated review history, and `401` on unauthenticated access, plus the browser flow (sign-in, run review, findings and score). The database schema is created and migrated on startup.
+### Frontend environment variable (`codelens`)
 
-> The root `vercel.json` describes a multi-service setup, but Vercel currently deploys this project with `frontend` as its Root Directory. The verified production path is the two-project layout above.
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://codelens-api-chi.vercel.app` |
 
-**📖 Detailed Setup Guide:** See [`VERCEL_SETUP.md`](VERCEL_SETUP.md) for complete deployment instructions, database setup, troubleshooting, and monitoring.
+### Verification performed
 
-**🔧 Deployment Fixes:** See [`DEPLOYMENT_FIXES.md`](DEPLOYMENT_FIXES.md) for technical details about the Vercel configuration.
+Health, registration, login, a deterministic paste review, authenticated review history, `401` on unauthenticated access, and the browser flow (sign-in → run review → findings and score). The database schema is created and migrated on startup.
 
-### Alternative: Separate Services (Render + Vercel)
+> The root `vercel.json` describes a multi-service setup, but Vercel deploys this project with `frontend` as its Root Directory. The verified production path is the two-project layout above.
+
+### Alternative: Render + Vercel
 
 <details>
-<summary>Click to expand legacy deployment instructions</summary>
+<summary>Legacy single-service instructions</summary>
 
-#### Backend — Render
+**Backend — Render**
 
-1. Push this repository to GitHub.
-2. Create a new **Web Service** on Render and select the repository.
-3. Set the root directory to `backend`.
-4. Use build command: `pip install -r requirements.txt`.
-5. Use start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-6. Create a managed PostgreSQL database and set `DATABASE_URL` to its **internal** connection URL. Render's URL may begin with `postgres://`; if needed use `postgresql://`.
-7. Set `FRONTEND_ORIGIN` to the deployed Vercel URL, `JWT_SECRET` to a long random value, plus optional `GEMINI_API_KEY` and `GITHUB_TOKEN`. Run `alembic upgrade head` once against the database before serving traffic.
+1. Create a Web Service from the repository.
+2. Root directory: `backend`.
+3. Build: `pip install -r requirements.txt`.
+4. Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+5. Create managed PostgreSQL and set `DATABASE_URL` (use `postgresql://` if Render gives `postgres://`).
+6. Set `FRONTEND_ORIGIN`, `JWT_SECRET`, and optional Gemini/GitHub variables. Run `alembic upgrade head` once.
 
-#### Frontend — Vercel
+**Frontend — Vercel**
 
-1. Import the GitHub repository into Vercel.
-2. Set the project root directory to `frontend`.
-3. Add `NEXT_PUBLIC_API_URL` with the deployed Render API base URL (no trailing slash).
-4. Deploy. Update the backend's `FRONTEND_ORIGIN` to the Vercel domain and redeploy/restart the backend.
+1. Import the repository, set root directory to `frontend`.
+2. Add `NEXT_PUBLIC_API_URL` with the Render API base (no trailing slash).
+3. Deploy, then set the backend `FRONTEND_ORIGIN` to the Vercel domain.
 
 </details>
 
-### Production hardening before real users
+Additional guides: [`VERCEL_SETUP.md`](VERCEL_SETUP.md), [`DEPLOYMENT_FIXES.md`](DEPLOYMENT_FIXES.md), [`SECURE_SETUP.md`](SECURE_SETUP.md), [`NEON_QUICKSTART.md`](NEON_QUICKSTART.md).
 
-This is a portfolio MVP, not a hardened commercial service. Before public launch, add authentication and per-user authorization, request rate limiting, file/response size controls, background jobs for large repositories, stricter GitHub URL validation, secret redaction, audit logging, database migrations (Alembic), structured observability, and a clear privacy/retention policy. Consider pinning and reviewing dependency versions regularly.
+---
 
-## Suggested GitHub repository description
+## Security & Limitations
 
-`AI-assisted code review platform combining explainable static analysis, optional Gemini insights, GitHub repository scanning and a full-stack review dashboard.`
+- **No code execution.** Submitted code is parsed and pattern-matched only.
+- **Heuristic analysis.** Findings are indicators, not proof; false positives and false negatives are expected.
+- **AI can be wrong.** Gemini output is advisory and must be verified.
+- **Secrets.** GitHub tokens are encrypted at rest; `.env` files are git-ignored.
+- **Auth.** JWT tokens live in browser storage for this portfolio build; a hardened deployment would use short-lived httpOnly cookies with CSRF protection.
+- **Rate limiting.** Not included; add it before exposing the API publicly at scale.
+- **Worker.** The in-process poller is single-instance; use a real queue for horizontal scaling.
 
-## Resume bullet (use only after you have run and verified it)
+Before a commercial launch, add rate limiting, request/response size limits, structured observability, a privacy/retention policy, and dependency review.
 
-**CodeLens — AI-Assisted Code Review Platform** | Next.js, TypeScript, FastAPI, Python, PostgreSQL, Gemini API
-- Built a full-stack code review platform that scans pasted code and GitHub repositories for security, correctness and maintainability issues using deterministic static-analysis rules and optional LLM-assisted review.
-- Designed REST APIs and persistent review history with FastAPI and SQLAlchemy; implemented severity-based findings, actionable recommendations and heuristic code-quality scoring.
+---
+
+## Work Log
+
+| Milestone | Summary |
+|---|---|
+| Core analyzer | Deterministic multi-language rules, severity model, quality score |
+| Accounts | bcrypt auth, JWT, per-user review privacy |
+| GitHub integration | OAuth sign-in/linking, repo picker, file scanning, PR diff review and inline comments |
+| Background jobs | Durable job table, worker, `202` queueing and polling |
+| AI enrichment | Optional Gemini review with graceful no-key fallback |
+| Deployment | Vercel Python 3.12 API + Next.js frontend + Neon PostgreSQL, verified end-to-end |
+| CI/CD | GitHub Actions tests/migrations/build, Dependabot for pip/npm/actions |
+| Dependency modernization | FastAPI 0.165, uvicorn 0.55, Next.js 16, React 19, TypeScript 7, lucide-react 1.84; all tests and production builds green |
+| Tooling fixes | Replaced removed lucide brand icon with an inline GitHub mark; updated tsconfig for TypeScript 7 (`ES2017`); refreshed Next 16 generated types |
+
+---
+
+## Portfolio Description
+
+**CodeLens — AI-Assisted Code Review Platform** · Next.js, TypeScript, FastAPI, Python, PostgreSQL, Gemini API
+
+- Built a full-stack review platform that scans pasted code and GitHub repositories for security, correctness and maintainability issues using explainable static-analysis rules and optional LLM-assisted review.
+- Designed REST APIs and persistent review history with FastAPI and SQLAlchemy; implemented severity-based findings, remediation guidance and heuristic quality scoring.
+- Integrated GitHub OAuth, repository scanning, pull-request diff review with inline comments, and durable background jobs.
+- Deployed a serverless Python API and Next.js dashboard on Vercel with Neon PostgreSQL, backed by CI and automated dependency updates.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
