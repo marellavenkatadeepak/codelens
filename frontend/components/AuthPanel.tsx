@@ -1,6 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { Code2, Github, LockKeyhole, Sparkles } from 'lucide-react';
+import { Code2, LockKeyhole, Sparkles } from 'lucide-react';
+import GithubIcon from './GithubIcon';
 import { githubAuthUrl, login, register, type AuthUser } from '../lib/api';
 import { setToken } from '../lib/auth';
 
@@ -59,7 +60,7 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
       </div>
 
       <button type="button" disabled={loading} onClick={continueWithGithub} className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-white/[.03] px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/[.07] disabled:cursor-not-allowed disabled:opacity-50">
-        <Github size={16}/> Continue with GitHub
+        <GithubIcon size={16}/> Continue with GitHub
       </button>
 
       <div className="mb-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-600"><span className="h-px flex-1 bg-line"/> or use email <span className="h-px flex-1 bg-line"/></div>
