@@ -27,7 +27,7 @@ from .auth import (
 from .config import settings
 from .database import Base, engine, get_db
 from .github import exchange_code_for_token, fetch_authenticated_user, fetch_user_repositories
-from . import jobs, review_service
+from . import jobs, ratelimit, review_service
 from .models import Review, User
 from .security import SecurityHeadersMiddleware
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
@@ -88,6 +88,10 @@ allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_orig
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(SecurityHeadersMiddleware)
 
+
+def auth_rate_limit(request: Request) -> None:
+    ratelimit.enforce_auth(request)
+
 OAUTH_COOKIE = "codelens_oauth_state"
 GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 GITHUB_SCOPES = "read:user repo"
@@ -98,7 +102,7 @@ def health():
     return {"status": "ok", "service": "codelens-api"}
 
 
-@app.post("/api/auth/register", response_model=Token)
+@app.post("/api/auth/register", response_model=Token, dependencies=[Depends(auth_rate_limit)])
 def register(request: UserCreate, db: Session = Depends(get_db)):
     email = request.email.strip().lower()
     username = request.username.strip()
@@ -113,7 +117,7 @@ def register(request: UserCreate, db: Session = Depends(get_db)):
     return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": UserOut.model_validate(user)}
 
 
-@app.post("/api/auth/login", response_model=Token)
+@app.post("/api/auth/login", response_model=Token, dependencies=[Depends(auth_rate_limit)])
 def login(request: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == request.email.strip().lower()).first()
     if not user or not user.hashed_password or not verify_password(request.password, user.hashed_password):

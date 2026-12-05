@@ -280,6 +280,8 @@ npm run dev
 | `GITHUB_OAUTH_REDIRECT_URI` | No | `http://localhost:8000/api/auth/github/callback` | OAuth callback |
 | `CODELENS_DISABLE_WORKER` | Serverless | — | Set `1` to disable the in-process job poller |
 | `CODELENS_SKIP_MIGRATIONS` | No | — | Set `1` only for controlled test databases |
+| `RATE_LIMIT_AUTH` | No | `60` | Auth requests per IP per window (`0` disables) |
+| `RATE_LIMIT_WINDOW_SECONDS` | No | `60` | Rate-limit window |
 
 Generate a production secret:
 
@@ -487,7 +489,7 @@ Full threat model, implemented controls and hardening roadmap: [`SECURITY.md`](S
 - **AI can be wrong.** Gemini output is advisory and must be verified.
 - **Secrets.** GitHub tokens are encrypted at rest; `.env` files are git-ignored.
 - **Auth.** JWT tokens live in browser storage for this portfolio build; a hardened deployment would use short-lived httpOnly cookies with CSRF protection.
-- **Rate limiting.** Not included; add it before exposing the API publicly at scale.
+- **Rate limiting.** In-process limits protect registration and login per IP; a distributed deployment needs a shared backend (Redis or PostgreSQL).
 - **Worker.** The in-process poller is single-instance; use a real queue for horizontal scaling.
 
 Before a commercial launch, add rate limiting, request/response size limits, structured observability, a privacy/retention policy, and dependency review.
@@ -507,6 +509,7 @@ Before a commercial launch, add rate limiting, request/response size limits, str
 | CI/CD | GitHub Actions tests/migrations/build, Dependabot for pip/npm/actions |
 | Dependency modernization | FastAPI 0.165, uvicorn 0.55, Next.js 16, React 19, TypeScript 7, lucide-react 1.84; all tests and production builds green |
 | Tooling fixes | Replaced removed lucide brand icon with an inline GitHub mark; updated tsconfig for TypeScript 7 (`ES2017`); refreshed Next 16 generated types |
+| Security hardening | Added API/frontend security headers, per-IP auth rate limiting and a threat-model doc; removed demo accounts from production |
 
 ---
 

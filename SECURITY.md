@@ -41,6 +41,10 @@ The analyzer is pure Python pattern matching. Submitted code is decoded and scan
 - The callback verifies the state before exchanging the code.
 - The frontend receives only the CodeLens JWT, never the GitHub token.
 
+### Rate limiting
+
+`app/ratelimit.py` limits registration and login per client IP (default 60 requests per 60 seconds, configurable with `RATE_LIMIT_AUTH` and `RATE_LIMIT_WINDOW_SECONDS`). The limiter is in-process, so a multi-instance deployment needs a shared backend such as Redis or PostgreSQL.
+
 ### Secrets and exposure
 
 - `.env` files are git-ignored; only `.env.example` is tracked.
@@ -55,7 +59,7 @@ Gemini is optional and disabled when no key is configured. Model output is treat
 ## Residual risks
 
 - **JWT storage:** the dashboard stores its token in `localStorage`, which is readable by any script in the origin. A production hardening step is short-lived httpOnly cookies with CSRF protection.
-- **No rate limiting:** authentication and review endpoints are not rate-limited. A public deployment should add per-IP and per-user limits.
+- **Rate limiting is per instance:** registration and login are limited per IP, but the limiter does not coordinate across serverless instances and review endpoints are not limited. A distributed deployment needs Redis or the database.
 - **In-process worker:** the background job poller is single-instance and is disabled on serverless. A multi-instance deployment needs a real queue.
 - **Heuristic and AI accuracy:** findings can be false positives or false negatives. AI output can be wrong.
 - **GitHub scope:** the OAuth app requests `repo` and `read:user`, which is broader than strictly necessary for public repositories.
