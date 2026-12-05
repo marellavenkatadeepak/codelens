@@ -480,6 +480,8 @@ Additional guides: [`VERCEL_SETUP.md`](VERCEL_SETUP.md), [`DEPLOYMENT_FIXES.md`]
 
 ## Security & Limitations
 
+Full threat model, implemented controls and hardening roadmap: [`SECURITY.md`](SECURITY.md).
+
 - **No code execution.** Submitted code is parsed and pattern-matched only.
 - **Heuristic analysis.** Findings are indicators, not proof; false positives and false negatives are expected.
 - **AI can be wrong.** Gemini output is advisory and must be verified.

@@ -29,6 +29,7 @@ from .database import Base, engine, get_db
 from .github import exchange_code_for_token, fetch_authenticated_user, fetch_user_repositories
 from . import jobs, review_service
 from .models import Review, User
+from .security import SecurityHeadersMiddleware
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
 Base.metadata.create_all(bind=engine)
@@ -85,6 +86,7 @@ app = FastAPI(title="CodeLens API", version="1.3.0", description="AI-assisted co
 app.add_middleware(VercelRewritePathMiddleware)
 allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_origin, "http://localhost:3000"] if origin})
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(SecurityHeadersMiddleware)
 
 OAUTH_COOKIE = "codelens_oauth_state"
 GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"

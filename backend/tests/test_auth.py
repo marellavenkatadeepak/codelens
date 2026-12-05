@@ -250,3 +250,12 @@ def test_pull_request_review_maps_findings_and_posts_comments(client, monkeypatc
     assert saved.status_code == 200
     assert saved.json()["pull_request"]["number"] == 7
     assert saved.json()["diff_files"][0]["path"] == "app.py"
+
+
+def test_security_headers_are_set(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
