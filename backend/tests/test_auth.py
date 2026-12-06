@@ -274,3 +274,21 @@ def test_auth_rate_limit_returns_429(client, monkeypatch):
     assert blocked.status_code == 429
     assert "retry-after" in blocked.headers
     ratelimit.LIMITER.reset()
+
+
+def test_rate_limiter_counters_are_shared_across_instances():
+    from app import ratelimit
+    from app.database import engine as db_engine
+
+    ratelimit.LIMITER.reset()
+    first = ratelimit.RateLimiter()
+    second = ratelimit.RateLimiter()
+    first.configure(db_engine)
+    second.configure(db_engine)
+    key = "shared:counter"
+    assert first.allow(key, 2, 60) == (True, 0)
+    assert second.allow(key, 2, 60) == (True, 0)
+    allowed, retry_after = first.allow(key, 2, 60)
+    assert allowed is False
+    assert retry_after >= 1
+    ratelimit.LIMITER.reset()

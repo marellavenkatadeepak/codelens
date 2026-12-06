@@ -87,6 +87,7 @@ app.add_middleware(VercelRewritePathMiddleware)
 allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_origin, "http://localhost:3000"] if origin})
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(SecurityHeadersMiddleware)
+ratelimit.configure(engine)
 
 
 def auth_rate_limit(request: Request) -> None:

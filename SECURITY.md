@@ -43,7 +43,7 @@ The analyzer is pure Python pattern matching. Submitted code is decoded and scan
 
 ### Rate limiting
 
-`app/ratelimit.py` limits registration and login per client IP (default 60 requests per 60 seconds, configurable with `RATE_LIMIT_AUTH` and `RATE_LIMIT_WINDOW_SECONDS`). The limiter is in-process, so a multi-instance deployment needs a shared backend such as Redis or PostgreSQL.
+`app/ratelimit.py` limits registration and login per client IP (default 60 requests per 60 seconds, configurable with `RATE_LIMIT_AUTH` and `RATE_LIMIT_WINDOW_SECONDS`). Counters are stored in the shared `rate_limit_counters` table, so every serverless instance pointing at the same database enforces a single budget. If the database is unreachable, the limiter falls back to per-instance counting instead of failing requests.
 
 ### Secrets and exposure
 
@@ -59,7 +59,7 @@ Gemini is optional and disabled when no key is configured. Model output is treat
 ## Residual risks
 
 - **JWT storage:** the dashboard stores its token in `localStorage`, which is readable by any script in the origin. A production hardening step is short-lived httpOnly cookies with CSRF protection.
-- **Rate limiting is per instance:** registration and login are limited per IP, but the limiter does not coordinate across serverless instances and review endpoints are not limited. A distributed deployment needs Redis or the database.
+- **Rate limiting is best-effort:** registration and login use shared database counters across instances, but a database outage degrades enforcement to per-instance counting and review endpoints are not limited.
 - **In-process worker:** the background job poller is single-instance and is disabled on serverless. A multi-instance deployment needs a real queue.
 - **Heuristic and AI accuracy:** findings can be false positives or false negatives. AI output can be wrong.
 - **GitHub scope:** the OAuth app requests `repo` and `read:user`, which is broader than strictly necessary for public repositories.

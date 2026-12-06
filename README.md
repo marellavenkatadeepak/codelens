@@ -489,10 +489,10 @@ Full threat model, implemented controls and hardening roadmap: [`SECURITY.md`](S
 - **AI can be wrong.** Gemini output is advisory and must be verified.
 - **Secrets.** GitHub tokens are encrypted at rest; `.env` files are git-ignored.
 - **Auth.** JWT tokens live in browser storage for this portfolio build; a hardened deployment would use short-lived httpOnly cookies with CSRF protection.
-- **Rate limiting.** In-process limits protect registration and login per IP; a distributed deployment needs a shared backend (Redis or PostgreSQL).
+- **Rate limiting.** Registration and login are limited per IP using shared counters in the `rate_limit_counters` table, so every instance enforces one budget. If the database is unreachable the limiter falls back to per-instance counting.
 - **Worker.** The in-process poller is single-instance; use a real queue for horizontal scaling.
 
-Before a commercial launch, add rate limiting, request/response size limits, structured observability, a privacy/retention policy, and dependency review.
+Before a commercial launch, add per-user limits for review endpoints, request/response size limits, structured observability, a privacy/retention policy, and dependency review.
 
 ---
 
@@ -510,6 +510,7 @@ Before a commercial launch, add rate limiting, request/response size limits, str
 | Dependency modernization | FastAPI 0.165, uvicorn 0.55, Next.js 16, React 19, TypeScript 7, lucide-react 1.84; all tests and production builds green |
 | Tooling fixes | Replaced removed lucide brand icon with an inline GitHub mark; updated tsconfig for TypeScript 7 (`ES2017`); refreshed Next 16 generated types |
 | Security hardening | Added API/frontend security headers, per-IP auth rate limiting and a threat-model doc; removed demo accounts from production |
+| Distributed rate limiting | Moved auth limit counters into a shared `rate_limit_counters` table so all serverless instances enforce one budget, with an in-process fallback |
 
 ---
 
