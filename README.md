@@ -64,7 +64,7 @@ CodeLens is a full-stack code-review platform that combines **deterministic stat
 ### Platform
 
 - Optional **Gemini enrichment** — deterministic analysis works with no API key.
-- **Accounts & auth:** bcrypt password hashing, JWT bearer tokens, private per-user history.
+- **Accounts & auth:** bcrypt password hashing, httpOnly cookie sessions with CSRF protection, private per-user history. Bearer tokens remain supported for API clients.
 - **GitHub sign-in or account linking**, with the GitHub access token encrypted at rest (Fernet, derived from `JWT_SECRET`); the browser never receives it.
 - **Severity filters**, quality score and saved review history in the dashboard.
 - **FastAPI + SQLAlchemy** backend, **Next.js + TypeScript + Tailwind** frontend.
@@ -233,7 +233,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 ### 3. Create an account
 
-The dashboard requires sign-in. Register with email/password or click **Continue with GitHub**. Passwords are bcrypt-hashed and the API issues a JWT bearer token stored in the browser. Review history is filtered by `user_id`, so accounts cannot read each other's reviews.
+The dashboard requires sign-in. Register with email/password or click **Continue with GitHub**. Passwords are bcrypt-hashed and the API issues an httpOnly, SameSite=Lax session cookie plus a CSRF token cookie; the dashboard sends the token in `X-CSRF-Token` for state-changing requests. Review history is filtered by `user_id`, so accounts cannot read each other's reviews.
 
 ### 4. Optional AI review
 
@@ -334,7 +334,7 @@ GITHUB_CLIENT_SECRET=...
 GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
 ```
 
-The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
+The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. Sign-in opens `/api/auth/github/start?redirect=1` as a top-level navigation so the state cookie is first-party on the API origin. The callback redirects to the dashboard with a one-time token in the fragment; the dashboard removes it from the address bar and exchanges it at `/api/auth/session` for an httpOnly session cookie. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
 
 ---
 
@@ -349,17 +349,19 @@ Tick **Run in background** before scanning a repository or pull request. The API
 
 ## API Reference
 
-All `/api/reviews/*` and `/api/jobs/*` endpoints require `Authorization: Bearer <token>`.
+Browser requests authenticate with the httpOnly session cookie and send `X-CSRF-Token` on unsafe methods. API clients may instead send `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check |
-| `POST` | `/api/auth/register` | Create account and receive JWT |
-| `POST` | `/api/auth/login` | Log in and receive JWT |
+| `POST` | `/api/auth/register` | Create account; sets session and CSRF cookies |
+| `POST` | `/api/auth/login` | Log in; sets session and CSRF cookies |
+| `POST` | `/api/auth/logout` | Clear the session cookies |
+| `POST` | `/api/auth/session` | Exchange a GitHub sign-in token for a session cookie |
 | `GET` | `/api/auth/me` | Current user |
-| `GET` | `/api/auth/github/start` | Begin GitHub sign-in (returns authorize URL) |
+| `GET` | `/api/auth/github/start` | Begin GitHub sign-in (add `?redirect=1` for a 302) |
 | `GET` | `/api/auth/github/link` | Link GitHub to the signed-in user |
-| `GET` | `/api/auth/github/callback` | OAuth callback; redirects with a JWT fragment |
+| `GET` | `/api/auth/github/callback` | OAuth callback; redirects to the dashboard with a one-time token |
 | `GET` | `/api/github/repos` | Repositories visible to the connected account |
 | `POST` | `/api/reviews/analyze` | Analyze pasted code |
 | `POST` | `/api/reviews/github` | Scan a GitHub repository |
@@ -488,7 +490,7 @@ Full threat model, implemented controls and hardening roadmap: [`SECURITY.md`](S
 - **Heuristic analysis.** Findings are indicators, not proof; false positives and false negatives are expected.
 - **AI can be wrong.** Gemini output is advisory and must be verified.
 - **Secrets.** GitHub tokens are encrypted at rest; `.env` files are git-ignored.
-- **Auth.** JWT tokens live in browser storage for this portfolio build; a hardened deployment would use short-lived httpOnly cookies with CSRF protection.
+- **Auth.** The dashboard uses httpOnly, SameSite=Lax session cookies with double-submit CSRF protection and same-origin API proxying; bearer tokens remain available for API clients. There is no server-side session revocation beyond expiry.
 - **Rate limiting.** Registration and login are limited per IP using shared counters in the `rate_limit_counters` table, so every instance enforces one budget. If the database is unreachable the limiter falls back to per-instance counting.
 - **Worker.** The in-process poller is single-instance; use a real queue for horizontal scaling.
 
@@ -511,6 +513,7 @@ Before a commercial launch, add per-user limits for review endpoints, request/re
 | Tooling fixes | Replaced removed lucide brand icon with an inline GitHub mark; updated tsconfig for TypeScript 7 (`ES2017`); refreshed Next 16 generated types |
 | Security hardening | Added API/frontend security headers, per-IP auth rate limiting and a threat-model doc; removed demo accounts from production |
 | Distributed rate limiting | Moved auth limit counters into a shared `rate_limit_counters` table so all serverless instances enforce one budget, with an in-process fallback |
+| Cookie sessions | Moved dashboard auth from `localStorage` to httpOnly, SameSite=Lax cookies proxied same-origin, with double-submit CSRF headers, origin checks and a GitHub token-to-session exchange |
 
 ---
 

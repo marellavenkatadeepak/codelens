@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Code2, Loader2 } from 'lucide-react';
-import { me } from '../../../lib/api';
-import { setToken } from '../../../lib/auth';
+import { exchangeSession } from '../../../lib/api';
 
 export default function GithubCallback() {
   const [message, setMessage] = useState('Finishing GitHub sign-in…');
@@ -11,6 +10,8 @@ export default function GithubCallback() {
     const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const error = fragment.get('error');
     const token = fragment.get('token');
+    // Drop the fragment from the address bar before doing anything else.
+    window.history.replaceState(null, '', window.location.pathname);
 
     if (error) {
       setMessage(`GitHub sign-in failed: ${error} You can close this tab and try again.`);
@@ -21,8 +22,7 @@ export default function GithubCallback() {
       return;
     }
 
-    setToken(token);
-    me()
+    exchangeSession(token)
       .then(() => window.location.replace('/'))
       .catch(() => setMessage('Your session could not be verified. Please try signing in again.'));
   }, []);

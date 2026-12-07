@@ -7,7 +7,14 @@ const securityHeaders = [
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
 ];
 
+// Proxy API traffic through the dashboard origin so session cookies are
+// first-party and SameSite=Lax can protect them.
+const backend = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
 const nextConfig = {
+  async rewrites() {
+    return [{ source: '/api/:path*', destination: `${backend}/api/:path*` }];
+  },
   async headers() {
     return [
       {

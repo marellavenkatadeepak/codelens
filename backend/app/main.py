@@ -11,12 +11,14 @@ from alembic.config import Config
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from .auth import (
     create_access_token,
     create_oauth_state,
+    decode_access_token,
     decode_oauth_state,
     decrypt_secret,
     encrypt_secret,
@@ -27,9 +29,9 @@ from .auth import (
 from .config import settings
 from .database import Base, engine, get_db
 from .github import exchange_code_for_token, fetch_authenticated_user, fetch_user_repositories
-from . import jobs, ratelimit, review_service
+from . import auth, jobs, ratelimit, review_service
 from .models import Review, User
-from .security import SecurityHeadersMiddleware
+from .security import CsrfMiddleware, SecurityHeadersMiddleware
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
 Base.metadata.create_all(bind=engine)
@@ -85,6 +87,13 @@ app = FastAPI(title="CodeLens API", version="1.3.0", description="AI-assisted co
               lifespan=lifespan)
 app.add_middleware(VercelRewritePathMiddleware)
 allowed_origins = list({origin.rstrip("/") for origin in [settings.frontend_origin, "http://localhost:3000"] if origin})
+app.add_middleware(
+    CsrfMiddleware,
+    auth_cookie=auth.ACCESS_COOKIE,
+    csrf_cookie=auth.CSRF_COOKIE,
+    allowed_origins=set(allowed_origins),
+    exempt_paths={"/api/auth/login", "/api/auth/register", "/api/auth/session"},
+)
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(SecurityHeadersMiddleware)
 ratelimit.configure(engine)
@@ -104,7 +113,7 @@ def health():
 
 
 @app.post("/api/auth/register", response_model=Token, dependencies=[Depends(auth_rate_limit)])
-def register(request: UserCreate, db: Session = Depends(get_db)):
+def register(request: UserCreate, response: Response, db: Session = Depends(get_db)):
     email = request.email.strip().lower()
     username = request.username.strip()
     if db.query(User).filter(User.email == email).first():
@@ -115,15 +124,42 @@ def register(request: UserCreate, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": UserOut.model_validate(user)}
+    token = create_access_token(user.id)
+    auth.set_auth_cookies(response, token)
+    return {"access_token": token, "token_type": "bearer", "user": UserOut.model_validate(user)}
 
 
 @app.post("/api/auth/login", response_model=Token, dependencies=[Depends(auth_rate_limit)])
-def login(request: LoginRequest, db: Session = Depends(get_db)):
+def login(request: LoginRequest, response: Response, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == request.email.strip().lower()).first()
     if not user or not user.hashed_password or not verify_password(request.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": UserOut.model_validate(user)}
+    token = create_access_token(user.id)
+    auth.set_auth_cookies(response, token)
+    return {"access_token": token, "token_type": "bearer", "user": UserOut.model_validate(user)}
+
+
+class SessionRequest(BaseModel):
+    access_token: str
+
+
+@app.post("/api/auth/session", response_model=UserOut)
+def exchange_session(request: SessionRequest, response: Response, db: Session = Depends(get_db)):
+    """Exchange a GitHub sign-in token for an httpOnly session cookie."""
+    subject = decode_access_token(request.access_token)
+    if not subject or not subject.isdigit():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token")
+    user = db.get(User, int(subject))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token")
+    auth.set_auth_cookies(response, request.access_token)
+    return UserOut.model_validate(user)
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    auth.clear_auth_cookies(response)
+    return {"ok": True}
 
 
 @app.get("/api/auth/me", response_model=UserOut)
@@ -155,9 +191,18 @@ def _set_oauth_cookie(response: Response, state: str) -> None:
 
 
 @app.get("/api/auth/github/start")
-def github_oauth_start(response: Response):
-    """Begin GitHub sign-in for a new or existing CodeLens user."""
+def github_oauth_start(response: Response, redirect: bool = False):
+    """Begin GitHub sign-in for a new or existing CodeLens user.
+
+    With ``redirect=1`` the endpoint answers with a 302 so the browser can open
+    it as a top-level navigation; the OAuth state cookie is then first-party on
+    the API origin and is returned by GitHub on the callback.
+    """
     url, state = _oauth_response()
+    if redirect:
+        target = RedirectResponse(url)
+        _set_oauth_cookie(target, state)
+        return target
     _set_oauth_cookie(response, state)
     return {"url": url}
 
@@ -194,12 +239,20 @@ async def github_oauth_callback(request: Request, code: str | None = None, state
     expected_state = request.cookies.get(OAUTH_COOKIE)
     if error:
         return _oauth_error(f"GitHub authorization cancelled: {error}")
-    if not code or not state or not expected_state or state != expected_state:
+    if not code or not state:
         return _oauth_error("GitHub OAuth state mismatch. Please try again.")
 
     payload = decode_oauth_state(state)
     if not payload:
         return _oauth_error("GitHub OAuth state expired. Please try again.")
+
+    # Sign-in requires the state cookie. Linking is bound to an account by the
+    # signed state, so it can complete from the API domain without the cookie.
+    if expected_state:
+        if state != expected_state:
+            return _oauth_error("GitHub OAuth state mismatch. Please try again.")
+    elif not payload.get("uid"):
+        return _oauth_error("GitHub OAuth state mismatch. Please try again.")
 
     try:
         access_token = await exchange_code_for_token(code)

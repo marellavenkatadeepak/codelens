@@ -6,18 +6,11 @@ export type AuthUser = {
   created_at: string;
 };
 
-const TOKEN_KEY = 'codelens_token';
+const CSRF_COOKIE = 'codelens_csrf';
 
-export function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return window.localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string): void {
-  window.localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken(): void {
-  if (typeof window === 'undefined') return;
-  window.localStorage.removeItem(TOKEN_KEY);
+/** Read the non-httpOnly CSRF token issued alongside the session cookie. */
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  const entry = document.cookie.split('; ').find((row) => row.startsWith(`${CSRF_COOKIE}=`));
+  return entry ? decodeURIComponent(entry.slice(CSRF_COOKIE.length + 1)) : null;
 }

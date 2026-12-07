@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, ArrowUpRight, Bot, CheckCircle2, ChevronRight, Code2, FileCode2, GitPullRequest, History, Loader2, LockKeyhole, Radar, ShieldCheck, Sparkles, Terminal, UploadCloud, Zap } from 'lucide-react';
 import GithubIcon from './GithubIcon';
-import { analyzeCode, analyzeGithub, analyzePullRequest, getReviews, getReview, me, githubAuthUrl, getGithubRepos, queueGithubJob, queuePullRequestJob, getJob, getJobs, Finding, ReviewResult, GitHubRepo, DiffFile, Job } from '../lib/api';
-import { getToken, clearToken, type AuthUser } from '../lib/auth';
+import { analyzeCode, analyzeGithub, analyzePullRequest, getReviews, getReview, me, githubAuthUrl, getGithubRepos, queueGithubJob, queuePullRequestJob, getJob, getJobs, logout as apiLogout, Finding, ReviewResult, GitHubRepo, DiffFile, Job } from '../lib/api';
+import { type AuthUser } from '../lib/auth';
 import AuthPanel from './AuthPanel';
 
 const sample = `import os\n\nAPI_KEY = "sk_live_example_123456"\n\ndef get_user(user_id):\n    query = f"SELECT * FROM users WHERE id = {user_id}"\n    try:\n        print("Running query", query)\n        return db.execute(query)\n    except Exception:\n        return None\n\ndef calculate_total(items):\n    return eval(items)\n`;
@@ -19,7 +19,7 @@ export default function CodeLensApp(){
   const [prNumber,setPrNumber]=useState(''); const [postComments,setPostComments]=useState(false);
   const [background,setBackground]=useState(false); const [job,setJob]=useState<Job|null>(null); const [jobsList,setJobsList]=useState<Job[]>([]);
 
-  useEffect(()=>{const token=getToken(); if(!token){setAuthChecking(false);return;} me().then(setUser).catch(()=>clearToken()).finally(()=>setAuthChecking(false));},[]);
+  useEffect(()=>{me().then(setUser).catch(()=>{}).finally(()=>setAuthChecking(false));},[]);
   useEffect(()=>{if(!user)return; getReviews().then(setHistory).catch(()=>{}); getJobs().then(setJobsList).catch(()=>{});},[user]);
 
   useEffect(()=>{
@@ -65,7 +65,7 @@ export default function CodeLensApp(){
     finally{setLoading(false)}
   };
   const openReview=async(id:number)=>{try{const data=await getReview(id);setResult(data);setTab('code');}catch(e){setError(e instanceof Error?e.message:'Unable to load review')}};
-  const logout=()=>{clearToken();setUser(null);setResult(null);setHistory([]);setRepos([]);setJob(null);setJobsList([]);};
+  const logout=async()=>{try{await apiLogout();}catch{}setUser(null);setResult(null);setHistory([]);setRepos([]);setJob(null);setJobsList([]);};
 
   if(authChecking) return <main className="min-h-screen grid-bg flex items-center justify-center"><div className="glass rounded-2xl px-6 py-4 text-xs text-slate-400">Checking your session…</div></main>;
   if(!user) return <AuthPanel onAuth={setUser}/>;

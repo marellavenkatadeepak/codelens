@@ -1,8 +1,9 @@
-import { getToken, type AuthUser } from './auth';
+import { getCsrfToken, type AuthUser } from './auth';
 
-// In Vercel services mode, BACKEND_URL is injected by the binding and contains the internal backend base URL
-// For local development, fall back to localhost:8000
-const API = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+// Browser requests stay on the dashboard origin and are proxied to the API.
+// The public API base is only needed for the GitHub OAuth redirect.
+const API = '';
+const API_ABS = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export type { AuthUser };
 export type Finding = { id:string; title:string; severity:string; category:string; line?:number|null; file?:string; position?:number; description:string; recommendation:string; snippet?:string|null };
@@ -14,9 +15,12 @@ export type AuthResponse = { access_token:string; token_type:string; user:AuthUs
 export type GitHubRepo = { id:number; full_name:string; name:string; private:boolean; language:string|null; description:string };
 
 async function request<T>(path:string, options?:RequestInit):Promise<T> {
-  const token = getToken();
   const headers: Record<string,string> = { 'Content-Type':'application/json', ...(options?.headers as Record<string,string> || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const method = (options?.method || 'GET').toUpperCase();
+  if (!['GET','HEAD','OPTIONS'].includes(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
   const response = await fetch(`${API}${path}`, { ...options, headers, cache:'no-store', credentials:'include' });
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -36,6 +40,16 @@ export const me = () => request<AuthUser>('/api/auth/me');
 
 export const githubAuthUrl = (link = false) =>
   request<{ url:string }>(`/api/auth/github/${link ? 'link' : 'start'}`);
+
+/** Open GitHub sign-in as a top-level navigation so the OAuth state cookie is first-party. */
+export function startGithubSignIn(): void {
+  window.location.href = `${API_ABS}/api/auth/github/start?redirect=1`;
+}
+
+export const exchangeSession = (accessToken: string) =>
+  request<AuthUser>('/api/auth/session', { method:'POST', body: JSON.stringify({ access_token: accessToken }) });
+
+export const logout = () => request<{ ok: boolean }>('/api/auth/logout', { method:'POST' });
 
 export const getGithubRepos = () => request<GitHubRepo[]>('/api/github/repos');
 

@@ -2,8 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { Code2, LockKeyhole, Sparkles } from 'lucide-react';
 import GithubIcon from './GithubIcon';
-import { githubAuthUrl, login, register, type AuthUser } from '../lib/api';
-import { setToken } from '../lib/auth';
+import { login, register, startGithubSignIn, type AuthUser } from '../lib/api';
 
 export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void }) {
   const [mode, setMode] = useState<'register' | 'login'>('register');
@@ -13,16 +12,10 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  async function continueWithGithub() {
-    setLoading(true);
+  function continueWithGithub() {
     setError('');
-    try {
-      const { url } = await githubAuthUrl();
-      window.location.href = url;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start GitHub sign-in');
-      setLoading(false);
-    }
+    setLoading(true);
+    startGithubSignIn();
   }
 
   async function submit(event: FormEvent) {
@@ -33,7 +26,6 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
       const data = mode === 'register'
         ? await register({ email, username, password })
         : await login({ email, password });
-      setToken(data.access_token);
       onAuth(data.user);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Authentication failed');

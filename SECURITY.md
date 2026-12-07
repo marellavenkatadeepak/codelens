@@ -31,15 +31,26 @@ The analyzer is pure Python pattern matching. Submitted code is decoded and scan
 
 - Passwords hashed with bcrypt.
 - JWTs signed with `JWT_SECRET`.
+- The dashboard stores the session JWT in an `HttpOnly`, `SameSite=Lax` cookie. A companion non-`HttpOnly` CSRF cookie is echoed in `X-CSRF-Token` on state-changing requests.
+- `Authorization: Bearer <token>` remains supported for API clients and tests; bearer requests are exempt from CSRF checks because browsers never attach that header automatically.
 - Every review and job query is scoped to the authenticated `user_id`.
 - Users cannot read, list or delete another user's reviews or jobs.
 - GitHub access tokens are encrypted at rest with Fernet, using a key derived from `JWT_SECRET`, and are never returned to the browser.
 
+### Session and CSRF enforcement
+
+- `POST /api/auth/register`, `/api/auth/login` and `/api/auth/logout` set or clear the session and CSRF cookies.
+- The browser talks to the API through a same-origin rewrite/proxy, so the cookie is first-party and `SameSite=Lax` blocks cross-site sends.
+- `CsrfMiddleware` rejects state-changing cookie-authenticated requests that omit or mismatch `X-CSRF-Token`, and rejects unsafe requests carrying an unexpected `Origin`.
+- Login and registration are exempt from the token check because no authenticated session exists yet.
+
 ### OAuth
 
 - The OAuth `state` is a short-lived JWT stored in an httpOnly, SameSite=Lax cookie.
-- The callback verifies the state before exchanging the code.
-- The frontend receives only the CodeLens JWT, never the GitHub token.
+- Sign-in starts with a top-level navigation to the API's `/api/auth/github/start?redirect=1`, so the state cookie is first-party when GitHub calls back.
+- The callback verifies the state before exchanging the code and redirects to the dashboard with a one-time sign-in token in the URL fragment. The dashboard immediately posts that token to `/api/auth/session`, which validates it and replaces it with an httpOnly session cookie; the token is removed from the address bar first.
+- Linking is bound to the signed state's user id, so it can complete from the API origin without relying on a cross-site state cookie.
+- The frontend receives only the CodeLens session, never the GitHub token.
 
 ### Rate limiting
 
@@ -58,7 +69,7 @@ Gemini is optional and disabled when no key is configured. Model output is treat
 
 ## Residual risks
 
-- **JWT storage:** the dashboard stores its token in `localStorage`, which is readable by any script in the origin. A production hardening step is short-lived httpOnly cookies with CSRF protection.
+- **Cookie sessions and CSRF:** the session cookie is httpOnly and SameSite=Lax, and state-changing requests require a matching double-submit token. A cross-site attacker cannot read the CSRF cookie or set the custom header. A compromised same-origin script could still act as the user, and there is no server-side session revocation besides expiry.
 - **Rate limiting is best-effort:** registration and login use shared database counters across instances, but a database outage degrades enforcement to per-instance counting and review endpoints are not limited.
 - **In-process worker:** the background job poller is single-instance and is disabled on serverless. A multi-instance deployment needs a real queue.
 - **Heuristic and AI accuracy:** findings can be false positives or false negatives. AI output can be wrong.
