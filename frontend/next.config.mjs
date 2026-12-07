@@ -9,7 +9,7 @@ const securityHeaders = [
 
 // Proxy API traffic through the dashboard origin so session cookies are
 // first-party and SameSite=Lax can protect them.
-const backend = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const backend = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 
 const nextConfig = {
   async rewrites() {
