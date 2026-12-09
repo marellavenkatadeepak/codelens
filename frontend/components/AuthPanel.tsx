@@ -1,6 +1,6 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { Code2, LockKeyhole, Sparkles } from 'lucide-react';
+import { Code2, LockKeyhole } from 'lucide-react';
 import GithubIcon from './GithubIcon';
 import { login, register, startGithubSignIn, type AuthUser } from '../lib/api';
 
@@ -34,52 +34,55 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
     }
   }
 
-  return <main className="min-h-screen grid-bg flex items-center justify-center px-5 py-10">
-    <div className="w-full max-w-md glass rounded-2xl p-6">
-      <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300 ring-1 ring-violet-400/30"><Code2 size={22}/></div>
+  return <main className="cl-auth">
+    <div className="cl-auth-frame">
+      <div className="cl-auth-brand">
+        <span className="cl-mark"><Code2 size={18}/></span>
         <div>
-          <div className="text-lg font-bold tracking-tight">CodeLens<span className="text-violet-300">.</span></div>
-          <div className="text-[10px] uppercase tracking-[.22em] text-slate-500">Intelligent code review</div>
+          <div className="cl-wordmark">CodeLens</div>
+          <div className="cl-hint">Code review</div>
         </div>
       </div>
 
-      <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-400/10 px-3 py-1.5 text-[11px] text-violet-200"><Sparkles size={13}/> Sign in to save your reviews</div>
-
-      <div className="mb-4 flex rounded-xl bg-[#0d111c] p-1">
-        <button type="button" onClick={() => setMode('register')} className={`flex-1 rounded-lg px-3 py-2 text-xs transition ${mode==='register' ? 'bg-[#252b3b] text-white' : 'text-slate-500 hover:text-slate-300'}`}>Create account</button>
-        <button type="button" onClick={() => setMode('login')} className={`flex-1 rounded-lg px-3 py-2 text-xs transition ${mode==='login' ? 'bg-[#252b3b] text-white' : 'text-slate-500 hover:text-slate-300'}`}>Log in</button>
+      <div className="cl-auth-copy">
+        <h1>Sign in to keep your reviews</h1>
+        <p>Review snippets, repositories and pull requests. Every finding maps to a line and a fix.</p>
       </div>
 
-      <button type="button" disabled={loading} onClick={continueWithGithub} className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-white/[.03] px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/[.07] disabled:cursor-not-allowed disabled:opacity-50">
-        <GithubIcon size={16}/> Continue with GitHub
+      <div className="tab-tray" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => setMode('register')} className={`tab${mode === 'register' ? ' is-active' : ''}`}>Create account</button>
+        <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => setMode('login')} className={`tab${mode === 'login' ? ' is-active' : ''}`}>Log in</button>
+      </div>
+
+      <button type="button" disabled={loading} onClick={continueWithGithub} className="key key-block">
+        <GithubIcon size={15}/> Continue with GitHub
       </button>
 
-      <div className="mb-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-600"><span className="h-px flex-1 bg-line"/> or use email <span className="h-px flex-1 bg-line"/></div>
+      <div className="cl-divider">or use email</div>
 
-      <form onSubmit={submit} className="space-y-3">
-        {mode === 'register' && <label className="block">
-          <span className="mb-1 block text-[11px] text-slate-400">Username</span>
-          <input required minLength={3} maxLength={50} value={username} onChange={e => setUsername(e.target.value)} placeholder="deepak" className="w-full rounded-lg border border-line bg-[#0d111c] px-3 py-2.5 text-xs outline-none focus:border-violet-400/60"/>
+      <form onSubmit={submit} className="cl-auth-form">
+        {mode === 'register' && <label className="cl-field">
+          <span>Username</span>
+          <input required minLength={3} maxLength={50} value={username} onChange={e => setUsername(e.target.value)} placeholder="deepak" className="cl-input"/>
         </label>}
-        <label className="block">
-          <span className="mb-1 block text-[11px] text-slate-400">Email</span>
-          <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" className="w-full rounded-lg border border-line bg-[#0d111c] px-3 py-2.5 text-xs outline-none focus:border-violet-400/60"/>
+        <label className="cl-field">
+          <span>Email</span>
+          <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" className="cl-input"/>
         </label>
-        <label className="block">
-          <span className="mb-1 block text-[11px] text-slate-400">Password</span>
-          <input required type="password" minLength={mode==='register' ? 8 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-lg border border-line bg-[#0d111c] px-3 py-2.5 text-xs outline-none focus:border-violet-400/60"/>
+        <label className="cl-field">
+          <span>Password</span>
+          <input required type="password" minLength={mode === 'register' ? 8 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} className="cl-input"/>
         </label>
-        <button disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50">
+        <button disabled={loading} className="key key-primary key-block">
           {loading ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Log in'}
         </button>
       </form>
 
-      {error && <div className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-300">{error}</div>}
+      {error && <div className="cl-error">{error}</div>}
 
-      <div className="mt-5 flex items-start gap-2 rounded-lg border border-line bg-white/[.02] p-3 text-[10px] leading-5 text-slate-500">
-        <LockKeyhole size={13} className="mt-0.5 shrink-0 text-violet-300"/>
-        <span>Passwords are hashed with bcrypt. Your review history is private to your account. GitHub sign-in connects your repositories and keeps your access token encrypted.</span>
+      <div className="cl-auth-note">
+        <LockKeyhole size={13}/>
+        <span>Passwords are hashed with bcrypt. Your review history is private to your account. GitHub sign-in keeps your access token encrypted.</span>
       </div>
     </div>
   </main>;

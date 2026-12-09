@@ -67,7 +67,7 @@ CodeLens is a full-stack code-review platform that combines **deterministic stat
 - **Accounts & auth:** bcrypt password hashing, httpOnly cookie sessions with CSRF protection, private per-user history. Bearer tokens remain supported for API clients.
 - **GitHub sign-in or account linking**, with the GitHub access token encrypted at rest (Fernet, derived from `JWT_SECRET`); the browser never receives it.
 - **Severity filters**, quality score and saved review history in the dashboard.
-- **FastAPI + SQLAlchemy** backend, **Next.js + TypeScript + Tailwind** frontend.
+- **FastAPI + SQLAlchemy** backend, **Next.js + TypeScript** frontend with a hand-written CSS design system.
 - **Docker Compose** PostgreSQL stack for local parity with production.
 
 ---
@@ -99,11 +99,12 @@ Runtime: **Python 3.12** on Vercel (`.python-version`), Python 3.11+ locally.
 | `next` | 16.4.6 | React framework (App Router, Turbopack) |
 | `react` / `react-dom` | 19.x | UI runtime |
 | `typescript` | 7.0.2 | Type checking |
-| `tailwindcss` | 3.4.17 | Styling |
 | `lucide-react` | 1.84.0 | Icons |
-| `postcss` / `autoprefixer` | 8.5.34 / 10.4.20 | CSS pipeline |
+| CSS | native | Design tokens and component styles in `app/globals.css` |
 
 Runtime: **Node.js 20.9+** (Next.js 16 minimum), npm 10+.
+
+Interface: built on the Cobalt theme from Together AI's Hallmark skill (cool near-white paper, Familjen Grotesk and IBM Plex Sans, graphite code surfaces, cut-corner panels and keycap controls, one electric cobalt signal), with layout patterns referenced from the Kombai Gallery dashboard and form collections.
 
 ### Infrastructure
 
@@ -117,7 +118,7 @@ Runtime: **Node.js 20.9+** (Next.js 16 minimum), npm 10+.
 ## Architecture
 
 ```text
-Browser (Next.js 16 + React 19 + TypeScript + Tailwind)
+Browser (Next.js 16 + React 19 + TypeScript)
                     │
                     │ HTTPS / JSON + JWT
                     ▼
@@ -514,6 +515,7 @@ Before a commercial launch, add per-user limits for review endpoints, request/re
 | Security hardening | Added API/frontend security headers, per-IP auth rate limiting and a threat-model doc; removed demo accounts from production |
 | Distributed rate limiting | Moved auth limit counters into a shared `rate_limit_counters` table so all serverless instances enforce one budget, with an in-process fallback |
 | Cookie sessions | Moved dashboard auth from `localStorage` to httpOnly, SameSite=Lax cookies proxied same-origin, with double-submit CSRF headers, origin checks and a GitHub token-to-session exchange |
+| Interface redesign | Rebuilt auth and workbench in the Cobalt documentation system: near-white paper, Familjen Grotesk and IBM Plex Sans, graphite editor and diff surfaces, cut-corner panels, keycap buttons, and one electric cobalt signal; removed the unused Tailwind pipeline |
 
 ---
 

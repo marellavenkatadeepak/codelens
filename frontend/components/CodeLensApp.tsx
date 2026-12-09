@@ -1,13 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, ArrowUpRight, Bot, CheckCircle2, ChevronRight, Code2, FileCode2, GitPullRequest, History, Loader2, LockKeyhole, Radar, ShieldCheck, Sparkles, Terminal, UploadCloud, Zap } from 'lucide-react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowUpRight, CheckCircle2, ChevronRight, Code2, FileCode2, GitPullRequest, History, Loader2, LockKeyhole, Zap } from 'lucide-react';
 import GithubIcon from './GithubIcon';
 import { analyzeCode, analyzeGithub, analyzePullRequest, getReviews, getReview, me, githubAuthUrl, getGithubRepos, queueGithubJob, queuePullRequestJob, getJob, getJobs, logout as apiLogout, Finding, ReviewResult, GitHubRepo, DiffFile, Job } from '../lib/api';
 import { type AuthUser } from '../lib/auth';
 import AuthPanel from './AuthPanel';
 
 const sample = `import os\n\nAPI_KEY = "sk_live_example_123456"\n\ndef get_user(user_id):\n    query = f"SELECT * FROM users WHERE id = {user_id}"\n    try:\n        print("Running query", query)\n        return db.execute(query)\n    except Exception:\n        return None\n\ndef calculate_total(items):\n    return eval(items)\n`;
-const severityClass = (s:string) => `severity-${s.toLowerCase()}`;
+const severityClass = (s:string) => `sev sev-${s.toLowerCase()}`;
 
 export default function CodeLensApp(){
   const [tab,setTab]=useState<'code'|'github'|'pull-request'|'history'>('code');
@@ -67,64 +67,205 @@ export default function CodeLensApp(){
   const openReview=async(id:number)=>{try{const data=await getReview(id);setResult(data);setTab('code');}catch(e){setError(e instanceof Error?e.message:'Unable to load review')}};
   const logout=async()=>{try{await apiLogout();}catch{}setUser(null);setResult(null);setHistory([]);setRepos([]);setJob(null);setJobsList([]);};
 
-  if(authChecking) return <main className="min-h-screen grid-bg flex items-center justify-center"><div className="glass rounded-2xl px-6 py-4 text-xs text-slate-400">Checking your session…</div></main>;
+  if(authChecking) return <main className="cl-auth"><div className="cl-auth-frame"><div className="cl-hint">Checking your session…</div></div></main>;
   if(!user) return <AuthPanel onAuth={setUser}/>;
 
   const findings=result?.findings||[]; const visible=findings.filter(f=>selected==='all'||f.severity===selected); const count=(s:string)=>findings.filter(f=>f.severity===s).length;
-  return <main className="min-h-screen grid-bg">
-   <header className="sticky top-0 z-20 border-b border-line/80 bg-[#0d1018]/90 backdrop-blur-xl"><div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4"><div className="flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300 ring-1 ring-violet-400/30"><Code2 size={21}/></div><div><div className="text-lg font-bold tracking-tight">CodeLens<span className="text-violet-300">.</span></div><div className="text-[10px] uppercase tracking-[.22em] text-slate-500">Intelligent code review</div></div></div><div className="hidden items-center gap-5 text-xs text-slate-400 md:flex"><span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-400"/> Analysis engine ready</span><span className="rounded-full border border-line px-3 py-1.5">v1.2 · Connected</span></div><div className="flex items-center gap-2"><span className="hidden text-xs text-slate-400 sm:inline">{user.github_login?`@${user.github_login}`:user.username}</span>{!user.github_login&&<button onClick={connectGithub} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><GithubIcon size={14}/> Connect GitHub</button>}<button onClick={logout} className="rounded-lg border border-line px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Log out</button><a href="https://github.com" target="_blank" className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><GithubIcon size={15}/> GitHub <ArrowUpRight size={13}/></a></div></div></header>
-   <section className="mx-auto max-w-7xl px-5 pb-16 pt-10"><div className="mb-8 flex flex-col justify-between gap-5 lg:flex-row lg:items-end"><div><div className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-400/10 px-3 py-1.5 text-[11px] font-medium text-violet-200"><Sparkles size={13}/> AI-assisted · Static analysis</div><h1 className="max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">Ship cleaner code.<br/><span className="bg-gradient-to-r from-violet-300 to-cyan-300 bg-clip-text text-transparent">Catch issues before they ship.</span></h1><p className="mt-3 max-w-xl text-sm leading-6 text-slate-400">Review code for security risks, bugs and maintainability issues with explainable findings and actionable fixes.</p></div><div className="grid grid-cols-3 gap-2"><Stat icon={<ShieldCheck size={15}/>} value="SAST" label="Static checks"/><Stat icon={<Bot size={15}/>} value="AI" label="Code insights"/><Stat icon={<Activity size={15}/>} value="Live" label="Review history"/></div></div>
-   <div className="grid gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(360px,.88fr)]"><section className="glass rounded-2xl p-4 sm:p-5"><div className="mb-5 flex items-center justify-between"><div><h2 className="font-semibold">New code review</h2><p className="mt-1 text-xs text-slate-500">Choose a source and run your analysis</p></div><span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-500">STEP 01 / 02</span></div><div className="mb-4 flex rounded-xl bg-[#0d111c] p-1"><Tab active={tab==='code'} onClick={()=>setTab('code')} icon={<FileCode2 size={14}/>}>Paste code</Tab><Tab active={tab==='github'} onClick={()=>setTab('github')} icon={<GithubIcon size={14}/>}>GitHub repo</Tab><Tab active={tab==='pull-request'} onClick={()=>setTab('pull-request')} icon={<GitPullRequest size={14}/>}>Pull request</Tab><Tab active={tab==='history'} onClick={()=>setTab('history')} icon={<History size={14}/>}>History</Tab></div>
-   {tab==='code'&&<><div className="mb-3 grid grid-cols-[1fr_130px] gap-2"><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Review title" className="min-w-0 rounded-lg border border-line bg-[#0d111c] px-3 py-2.5 text-xs outline-none focus:border-violet-400/60"/><select value={language} onChange={e=>setLanguage(e.target.value)} className="rounded-lg border border-line bg-[#0d111c] px-3 py-2.5 text-xs outline-none"><option value="python">Python</option><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option><option value="java">Java</option><option value="go">Go</option><option value="text">Other</option></select></div><div className="overflow-hidden rounded-xl border border-line bg-[#0a0d15]"><div className="flex items-center justify-between border-b border-line px-4 py-2.5"><div className="flex items-center gap-2 text-[11px] text-slate-400"><span className="h-2 w-2 rounded-full bg-rose-400"/><span className="h-2 w-2 rounded-full bg-amber-300"/><span className="h-2 w-2 rounded-full bg-emerald-400"/><span className="ml-2 font-mono">{language==='python'?'main.py':`main.${language==='typescript'?'ts':language==='javascript'?'js':language}`}</span></div><span className="text-[10px] text-slate-600">{code.split('\n').length} lines</span></div><textarea spellCheck={false} value={code} onChange={e=>setCode(e.target.value)} className="h-[300px] w-full resize-y bg-transparent p-4 font-mono text-[12px] leading-6 text-slate-300 outline-none placeholder:text-slate-700" placeholder="Paste your code here..."/></div><div className="mt-3 flex items-center justify-between"><span className="text-[11px] text-slate-500">Up to 100 KB · Code is analyzed, never executed</span><button onClick={()=>setCode(sample)} className="text-[11px] text-violet-300 hover:text-violet-200">Load sample</button></div></>}
+  return <main className="cl-page">
+    <header className="cl-header">
+      <div className="cl-header-inner">
+        <div className="cl-brand">
+          <span className="cl-mark"><Code2 size={18}/></span>
+          <span className="cl-wordmark">CodeLens</span>
+          <span className="cl-brand-note">Code review</span>
+        </div>
+        <div className="cl-session">
+          <span className="cl-status"><span className="cl-status-dot"/> Engine ready</span>
+          <span className="cl-user">{user.github_login?`@${user.github_login}`:user.username}</span>
+          {!user.github_login&&<button onClick={connectGithub} className="key key-sm"><GithubIcon size={13}/> Connect GitHub</button>}
+          <button onClick={logout} className="key key-sm">Log out</button>
+        </div>
+      </div>
+    </header>
 
-   {tab==='github'&&<div className="py-8">
-     <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-white/5 text-slate-200"><GithubIcon size={27}/></div>
-     <h3 className="text-center text-sm font-semibold">Review a connected repository</h3>
-     <p className="mx-auto mt-2 max-w-sm text-center text-xs leading-5 text-slate-500">Pick one of your GitHub repositories. CodeLens inspects up to 12 supported source files from its default branch.</p>
-     {!user.github_login ? <div className="mt-6 text-center"><button onClick={connectGithub} className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-4 py-3 text-xs font-semibold text-white hover:bg-violet-400"><GithubIcon size={15}/> Connect GitHub to choose a repository</button><p className="mt-3 text-[10px] text-slate-600">Your token is encrypted and used only to read repositories.</p></div>
-     : loadingRepos ? <div className="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400"><Loader2 size={14} className="animate-spin"/> Loading repositories…</div>
-     : repos.length ? <><div className="mb-2 mt-6 flex items-center justify-between"><label className="text-xs text-slate-400">Repository</label><button onClick={loadRepos} className="text-[10px] text-violet-300">Refresh list</button></div><select value={repo} onChange={e=>setRepo(e.target.value)} className="w-full rounded-xl border border-line bg-[#0d111c] px-3 py-3 text-sm outline-none focus:border-violet-400/60">{repos.map(r=><option key={r.id} value={r.full_name}>{r.private?'🔒 ':''}{r.full_name}{r.language?` · ${r.language}`:''}</option>)}</select><p className="mt-2 text-[10px] text-slate-600">Connected as @{user.github_login} · {repos.length} repositories available</p></>
-     : <div className="mt-6 text-center text-xs text-slate-500">No repositories were returned by GitHub. <button onClick={loadRepos} className="text-violet-300">Try again</button></div>}
-   </div>}
+    <div className="cl-body">
+      <section className="cl-intro">
+        <div>
+          <h1>Review code</h1>
+          <p>Run static analysis on a snippet, repository or pull request. Every finding maps to a line and a fix.</p>
+        </div>
+        <div className="cl-intro-meta">
+          <span>100 KB limit</span>
+          <span>Code is never executed</span>
+        </div>
+      </section>
 
-   {tab==='pull-request'&&<div className="py-8">
-     <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-white/5 text-slate-200"><GitPullRequest size={27}/></div>
-     <h3 className="text-center text-sm font-semibold">Review a pull request</h3>
-     <p className="mx-auto mt-2 max-w-sm text-center text-xs leading-5 text-slate-500">Findings are mapped to added lines. Optionally post them as inline GitHub review comments.</p>
-     {!user.github_login ? <div className="mt-6 text-center"><button onClick={connectGithub} className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-4 py-3 text-xs font-semibold text-white hover:bg-violet-400"><GithubIcon size={15}/> Connect GitHub to continue</button></div>
-     : loadingRepos ? <div className="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400"><Loader2 size={14} className="animate-spin"/> Loading repositories…</div>
-     : !repos.length ? <div className="mt-6 text-center text-xs text-slate-500">No repositories found. <button onClick={loadRepos} className="text-violet-300">Try again</button></div>
-     : <div className="mt-6 space-y-3">
-       <label className="block text-xs text-slate-400">Repository
-         <select value={repo} onChange={e=>setRepo(e.target.value)} className="mt-2 w-full rounded-xl border border-line bg-[#0d111c] px-3 py-3 text-sm outline-none focus:border-violet-400/60">{repos.map(r=><option key={r.id} value={r.full_name}>{r.private?'🔒 ':''}{r.full_name}</option>)}</select>
-       </label>
-       <label className="block text-xs text-slate-400">Pull request number
-         <input value={prNumber} onChange={e=>setPrNumber(e.target.value.replace(/\D/g,''))} placeholder="42" inputMode="numeric" className="mt-2 w-full rounded-xl border border-line bg-[#0d111c] px-3 py-3 text-sm outline-none focus:border-violet-400/60"/>
-       </label>
-       <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white/[.02] p-3 text-xs text-slate-300"><input type="checkbox" checked={postComments} onChange={e=>setPostComments(e.target.checked)} className="accent-violet-400"/> Post findings as inline PR comments</label>
-     </div>}
-   </div>}
+      <div className="cl-grid">
+        <section className="cut cl-panel">
+          <div className="cl-panel-head">
+            <div><h2>Input</h2><p>Choose a source and run the review.</p></div>
+            <span className="cl-count">{history.length} saved</span>
+          </div>
 
-   {tab==='history'&&<div className="min-h-[330px] space-y-2 py-2">{jobsList.length>0&&<div className="space-y-2"><div className="text-[10px] uppercase tracking-wider text-slate-500">Background jobs</div>{jobsList.map(item=><div key={item.id} className="flex items-center justify-between rounded-lg border border-line bg-[#0d111c] px-3 py-2 text-[10px]"><span className="font-mono text-slate-400">{item.id.slice(0,10)} · {item.kind}</span><span className={item.status==='failed'?'text-rose-300':item.status==='completed'?'text-emerald-300':'text-cyan-300'}>{item.status}</span></div>)}</div>}{history.length===0?<div className="py-20 text-center text-xs text-slate-500">No reviews yet. Run your first analysis.</div>:history.map(item=><button key={item.id} onClick={()=>openReview(item.id)} className="flex w-full items-center justify-between rounded-xl border border-line bg-[#0d111c] p-3 text-left hover:border-violet-400/40"><div className="flex items-center gap-3"><div className="rounded-lg bg-violet-400/10 p-2 text-violet-300"><FileCode2 size={16}/></div><div><div className="text-xs font-medium">{item.title}</div><div className="mt-1 text-[10px] text-slate-500">{item.source} · {new Date(item.created_at).toLocaleString()}</div></div></div><div className="flex items-center gap-2"><span className="text-sm font-semibold">{item.score}</span><ChevronRight size={14} className="text-slate-500"/></div></button>)}</div>}
-   {tab!=='history'&&<><div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line/70 bg-white/[.02] p-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={useAi} onChange={e=>setUseAi(e.target.checked)} className="accent-violet-400"/><span><span className="font-medium">AI-assisted review</span><span className="ml-1 text-slate-500">(optional API key)</span></span></label>{tab!=='code'&&<label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} className="accent-cyan-400"/> Run in background</label>}<span className="flex items-center gap-1 text-[10px] text-slate-500"><LockKeyhole size={11}/> Submitted code is not executed</span></div><button disabled={loading||(tab==='code'?!code.trim():tab==='pull-request'?!repo||!prNumber:!repo)} onClick={run} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40">{loading?<><Loader2 size={16} className="animate-spin"/> Analyzing code...</>:<><Zap size={16}/> {background&&tab!=='code'?'Queue background review':'Run code review'}</>}</button>{error&&<div className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-300">{error}</div>}</>}
-   </section>
-   <section className="glass min-h-[590px] rounded-2xl p-4 sm:p-5"><div className="mb-5 flex items-center justify-between"><div><h2 className="font-semibold">Review insights</h2><p className="mt-1 text-xs text-slate-500">Your findings will appear here</p></div><span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-500">STEP 02 / 02</span></div>{job&&<div className="mb-4 rounded-xl border border-cyan-400/25 bg-cyan-400/[.05] p-3 text-[11px] text-cyan-100"><div className="flex items-center justify-between"><span className="font-semibold uppercase tracking-wider">{job.status==='failed'?'Job failed':job.status==='completed'?'Job completed':`Job ${job.status}`}</span><span className="font-mono text-[9px] text-slate-500">{job.id.slice(0,12)}</span></div>{job.error&&<p className="mt-1 text-rose-300">{job.error}</p>}{!job.error&&job.status!=='completed'&&<p className="mt-1 text-slate-400">Worker is scanning the repository. This page updates automatically.</p>}</div>}{!result?<div className="flex min-h-[480px] flex-col items-center justify-center text-center"><div className="relative mb-6 flex h-32 w-32 items-center justify-center rounded-full border border-violet-400/15 bg-violet-400/[.04]"><div className="absolute inset-3 rounded-full border border-dashed border-violet-400/20"/><div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-400/10 text-violet-300"><Radar size={30}/></div><span className="absolute right-2 top-5 h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_14px_#67e8f9]"/><span className="absolute bottom-5 left-1 h-1.5 w-1.5 rounded-full bg-violet-300"/></div><h3 className="text-sm font-semibold">Ready when you are</h3><p className="mt-2 max-w-xs text-xs leading-5 text-slate-500">Run a review to see your code health score, issue breakdown and recommended fixes.</p><div className="mt-8 grid w-full grid-cols-2 gap-2"><MiniFeature icon={<AlertTriangle size={14}/>} title="Risk detection" desc="Find potential issues"/><MiniFeature icon={<CheckCircle2 size={14}/>} title="Actionable fixes" desc="Know what to change"/></div></div>:<><div className="flex items-center gap-4 rounded-xl border border-line bg-[#0d111c] p-4"><div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-full" style={{background:`conic-gradient(#8b7cff ${result.score*3.6}deg,#293044 0deg)`}}><div className="flex h-[62px] w-[62px] flex-col items-center justify-center rounded-full bg-[#111522]"><span className="text-2xl font-bold">{result.score}</span><span className="text-[8px] uppercase tracking-wider text-slate-500">Score</span></div></div><div className="min-w-0"><div className="text-sm font-semibold">{result.score>=85?'Looking good':result.score>=60?'Needs attention':'High risk detected'}</div><p className="mt-1 text-xs leading-5 text-slate-400">{result.summary}</p><div className="mt-2 flex items-center gap-1 text-[10px] text-violet-300"><Sparkles size={11}/> Review #{result.id}</div>{result.pull_request&&<a href={result.pull_request.url} target="_blank" className="mt-1 flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200">PR #{result.pull_request.number} · {result.pull_request.repository} <ArrowUpRight size={11}/></a>}{result.posted_comments&&<div className="mt-1 text-[10px] text-emerald-300">{result.posted_comments.error?`Could not post comments: ${result.posted_comments.error}`:`Posted ${result.posted_comments.posted} inline comment(s) to GitHub`}</div>}</div></div>{result.diff_files?.length?<div className="mt-4 space-y-3">{result.diff_files.map(file=><DiffFileView key={file.path} file={file}/>)}</div>:null}<div className="mt-4 grid grid-cols-4 gap-2">{(['critical','high','medium','low'] as const).map(s=><button key={s} onClick={()=>setSelected(selected===s?'all':s)} className={`rounded-lg border p-2 text-left transition ${selected===s?'border-violet-400/50 bg-violet-400/10':'border-line bg-[#0d111c]'}`}><div className={`text-lg font-semibold ${s==='critical'?'text-rose-400':s==='high'?'text-orange-300':s==='medium'?'text-amber-300':'text-emerald-300'}`}>{count(s)}</div><div className="text-[9px] capitalize text-slate-500">{s}</div></button>)}</div><div className="mt-5 flex items-center justify-between"><h3 className="text-xs font-semibold">Findings <span className="ml-1 text-slate-500">({visible.length})</span></h3><button onClick={()=>setSelected('all')} className="text-[10px] text-violet-300">Show all</button></div><div className="mt-3 max-h-[340px] space-y-2 overflow-y-auto pr-1">{visible.length===0?<div className="rounded-xl border border-line p-5 text-center text-xs text-slate-500">No findings in this category.</div>:visible.map(f=><FindingCard key={f.id} finding={f}/>)}</div></>}</section></div>
-   <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-line/70 pt-5 text-[10px] text-slate-600 sm:flex-row"><span>CodeLens · Built for developers who care about code quality.</span><span>Static analysis is heuristic and does not replace human review or security testing.</span></footer></section></main>
+          <div className="tab-tray" role="tablist">
+            <Tab active={tab==='code'} onClick={()=>setTab('code')} icon={<FileCode2 size={13}/>}>Paste code</Tab>
+            <Tab active={tab==='github'} onClick={()=>setTab('github')} icon={<GithubIcon size={13}/>}>GitHub repo</Tab>
+            <Tab active={tab==='pull-request'} onClick={()=>setTab('pull-request')} icon={<GitPullRequest size={13}/>}>Pull request</Tab>
+            <Tab active={tab==='history'} onClick={()=>setTab('history')} icon={<History size={13}/>}>History</Tab>
+          </div>
+
+          {tab==='code'&&<>
+            <div className="cl-field-row">
+              <label className="cl-field"><span>Title</span><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Review title" className="cl-input"/></label>
+              <label className="cl-field"><span>Language</span><select value={language} onChange={e=>setLanguage(e.target.value)} className="cl-select"><option value="python">Python</option><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option><option value="java">Java</option><option value="go">Go</option><option value="text">Other</option></select></label>
+            </div>
+            <div className="cl-editor">
+              <div className="cl-editor-head"><span className="cl-file">{language==='python'?'main.py':`main.${language==='typescript'?'ts':language==='javascript'?'js':language}`}</span><span>{code.split('\n').length} lines</span></div>
+              <textarea spellCheck={false} value={code} onChange={e=>setCode(e.target.value)} className="cl-textarea" placeholder="Paste your code here..."/>
+            </div>
+            <div className="cl-editor-foot"><span>Up to 100 KB. Code is analyzed, never executed.</span><button onClick={()=>setCode(sample)} className="cl-link">Load sample</button></div>
+          </>}
+
+          {tab==='github'&&<div className="cl-source">
+            <div className="cl-source-head">
+              <span className="cl-source-icon"><GithubIcon size={17}/></span>
+              <div><h3>Review a connected repository</h3><p>CodeLens inspects up to 12 supported source files from the default branch.</p></div>
+            </div>
+            {!user.github_login?<div className="cl-source-body">
+              <button onClick={connectGithub} className="key key-primary"><GithubIcon size={14}/> Connect GitHub to choose a repository</button>
+              <p className="cl-hint">Your token is encrypted and used only to read repositories.</p>
+            </div>
+            :loadingRepos?<div className="cl-inline-status"><Loader2 size={14} className="spin"/> Loading repositories…</div>
+            :repos.length?<div className="cl-source-body">
+              <div className="cl-label-row"><label className="cl-label" htmlFor="repo-select">Repository</label><button onClick={loadRepos} className="cl-link">Refresh list</button></div>
+              <select id="repo-select" value={repo} onChange={e=>setRepo(e.target.value)} className="cl-select">{repos.map(r=><option key={r.id} value={r.full_name}>{r.private?'🔒 ':''}{r.full_name}{r.language?` · ${r.language}`:''}</option>)}</select>
+              <p className="cl-hint">Connected as @{user.github_login} · {repos.length} repositories available</p>
+            </div>
+            :<div className="cl-inline-status">No repositories were returned by GitHub. <button onClick={loadRepos} className="cl-link">Try again</button></div>}
+          </div>}
+
+          {tab==='pull-request'&&<div className="cl-source">
+            <div className="cl-source-head">
+              <span className="cl-source-icon"><GitPullRequest size={17}/></span>
+              <div><h3>Review a pull request</h3><p>Findings map to added lines. Optionally post them as inline GitHub review comments.</p></div>
+            </div>
+            {!user.github_login?<div className="cl-source-body">
+              <button onClick={connectGithub} className="key key-primary"><GithubIcon size={14}/> Connect GitHub to continue</button>
+            </div>
+            :loadingRepos?<div className="cl-inline-status"><Loader2 size={14} className="spin"/> Loading repositories…</div>
+            :!repos.length?<div className="cl-inline-status">No repositories found. <button onClick={loadRepos} className="cl-link">Try again</button></div>
+            :<div className="cl-source-body">
+              <label className="cl-field"><span>Repository</span><select value={repo} onChange={e=>setRepo(e.target.value)} className="cl-select">{repos.map(r=><option key={r.id} value={r.full_name}>{r.private?'🔒 ':''}{r.full_name}</option>)}</select></label>
+              <label className="cl-field"><span>Pull request number</span><input value={prNumber} onChange={e=>setPrNumber(e.target.value.replace(/\D/g,''))} placeholder="42" inputMode="numeric" className="cl-input"/></label>
+              <label className="cl-check"><input type="checkbox" checked={postComments} onChange={e=>setPostComments(e.target.checked)}/> Post findings as inline PR comments</label>
+            </div>}
+          </div>}
+
+          {tab==='history'&&<div className="cl-history">
+            {jobsList.length>0&&<div className="cl-jobs">
+              <div className="cl-label-caps">Background jobs</div>
+              {jobsList.map(item=><div key={item.id} className="cl-job-row"><span>{item.id.slice(0,10)} · {item.kind}</span><span className={item.status==='failed'?'cl-error-text':item.status==='completed'?'cl-posted':'cl-job-running'}>{item.status}</span></div>)}
+            </div>}
+            {history.length===0?<div className="cl-empty-inline">No reviews yet. Run your first analysis.</div>:history.map(item=><button key={item.id} onClick={()=>openReview(item.id)} className="cl-history-row">
+              <div className="cl-history-main">
+                <span className="cl-history-icon"><FileCode2 size={15}/></span>
+                <div><div className="cl-history-title">{item.title}</div><div className="cl-history-meta">{item.source} · {new Date(item.created_at).toLocaleString()}</div></div>
+              </div>
+              <div className="cl-history-score">{item.score}<ChevronRight size={14}/></div>
+            </button>)}
+          </div>}
+
+          {tab!=='history'&&<>
+            <div className="cl-options">
+              <label className="cl-check"><input type="checkbox" checked={useAi} onChange={e=>setUseAi(e.target.checked)}/><span>AI-assisted review <span className="cl-hint">(optional API key)</span></span></label>
+              {tab!=='code'&&<label className="cl-check"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)}/> Run in background</label>}
+              <span className="cl-secure"><LockKeyhole size={11}/> Submitted code is not executed</span>
+            </div>
+            <button disabled={loading||(tab==='code'?!code.trim():tab==='pull-request'?!repo||!prNumber:!repo)} onClick={run} className="key key-primary key-block cl-run">
+              {loading?<><Loader2 size={16} className="spin"/> Analyzing code…</>:<><Zap size={16}/> {background&&tab!=='code'?'Queue background review':'Run code review'}</>}
+            </button>
+            {error&&<div className="cl-error">{error}</div>}
+          </>}
+        </section>
+
+        <section className="cut cl-panel cl-insights">
+          <div className="cl-panel-head">
+            <div><h2>Review insights</h2><p>Score, findings and recommended fixes.</p></div>
+          </div>
+
+          {job&&<div className="cl-job">
+            <div className="cl-job-top"><span>{job.status==='failed'?'Job failed':job.status==='completed'?'Job completed':`Job ${job.status}`}</span><span className="cl-mono">{job.id.slice(0,12)}</span></div>
+            {job.error&&<p className="cl-error-text">{job.error}</p>}
+            {!job.error&&job.status!=='completed'&&<p className="cl-job-note">Worker is scanning the repository. This page updates automatically.</p>}
+          </div>}
+
+          {!result?<div className="cl-empty">
+            <div className="cl-empty-score"><span>—</span><small>Score</small></div>
+            <h3>No review yet</h3>
+            <p>Run a review to see the health score, severity counts and a fix for every finding.</p>
+            <div className="cl-empty-legend">
+              <span><i className="sev-dot critical"/>Critical</span>
+              <span><i className="sev-dot high"/>High</span>
+              <span><i className="sev-dot medium"/>Medium</span>
+              <span><i className="sev-dot low"/>Low</span>
+            </div>
+          </div>:<>
+            <div className="cl-score">
+              <div className="cl-score-ring" style={{'--score':`${result.score*3.6}deg`} as CSSProperties}><div className="cl-score-inner"><b>{result.score}</b><span>Score</span></div></div>
+              <div className="cl-score-copy">
+                <h3>{result.score>=85?'Looking good':result.score>=60?'Needs attention':'High risk detected'}</h3>
+                <p>{result.summary}</p>
+                <div className="cl-score-meta">
+                  <span>Review #{result.id}</span>
+                  {result.pull_request&&<a href={result.pull_request.url} target="_blank" rel="noreferrer">PR #{result.pull_request.number} · {result.pull_request.repository} <ArrowUpRight size={11}/></a>}
+                  {result.posted_comments&&<span className={result.posted_comments.error?'cl-error-text':'cl-posted'}>{result.posted_comments.error?`Could not post comments: ${result.posted_comments.error}`:`Posted ${result.posted_comments.posted} inline comment(s)`}</span>}
+                </div>
+              </div>
+            </div>
+
+            {result.diff_files?.length?<div className="cl-diffs">{result.diff_files.map(file=><DiffFileView key={file.path} file={file}/>)}</div>:null}
+
+            <div className="cl-sev-grid">
+              {(['critical','high','medium','low'] as const).map(s=><button key={s} onClick={()=>setSelected(selected===s?'all':s)} className={`cl-sev${selected===s?' is-active':''}`}>
+                <span className={`cl-sev-count ${s}`}>{count(s)}</span>
+                <span className="cl-sev-label">{s}</span>
+              </button>)}
+            </div>
+
+            <div className="cl-findings-head"><h3>Findings <span>{visible.length}</span></h3><button onClick={()=>setSelected('all')} className="cl-link">Show all</button></div>
+            <div className="cl-findings">{visible.length===0?<div className="cl-empty-inline">No findings in this category.</div>:visible.map(f=><FindingCard key={f.id} finding={f}/>)}</div>
+          </>}
+        </section>
+      </div>
+
+      <footer className="cl-footer"><span>CodeLens · Built for developers who care about code quality.</span><span>Static analysis is heuristic and does not replace human review or security testing.</span></footer>
+    </div>
+  </main>;
 }
-function Stat({icon,value,label}:{icon:React.ReactNode;value:string;label:string}){return <div className="rounded-xl border border-line bg-[#151a27]/80 px-3 py-2.5"><div className="flex items-center gap-1.5 text-violet-300">{icon}<span className="text-xs font-semibold text-slate-200">{value}</span></div><div className="mt-1 text-[9px] text-slate-500">{label}</div></div>}
-function Tab({active,onClick,icon,children}:{active:boolean;onClick:()=>void;icon:React.ReactNode;children:React.ReactNode}){return <button onClick={onClick} className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-[11px] transition ${active?'bg-[#252b3b] text-white shadow':'text-slate-500 hover:text-slate-300'}`}>{icon}{children}</button>}
-function MiniFeature({icon,title,desc}:{icon:React.ReactNode;title:string;desc:string}){return <div className="rounded-xl border border-line bg-[#0d111c] p-3 text-left"><div className="mb-2 text-violet-300">{icon}</div><div className="text-[11px] font-medium">{title}</div><div className="mt-1 text-[10px] text-slate-500">{desc}</div></div>}
+
+function Tab({active,onClick,icon,children}:{active:boolean;onClick:()=>void;icon:ReactNode;children:ReactNode}){return <button type="button" role="tab" aria-selected={active} onClick={onClick} className={`tab${active?' is-active':''}`}>{icon}{children}</button>}
+
 function DiffFileView({file}:{file:DiffFile}){
   const byLine = new Map<number,Finding[]>();
   file.findings.forEach(finding=>{ if(finding.line){ const list=byLine.get(finding.line)||[]; list.push(finding); byLine.set(finding.line,list); } });
-  return <div className="overflow-hidden rounded-xl border border-line bg-[#0a0d15]">
-    <div className="flex items-center justify-between border-b border-line px-3 py-2"><span className="truncate font-mono text-[10px] text-slate-300">{file.path}</span><span className="text-[9px] text-emerald-300">+{file.additions}</span><span className="text-[9px] text-rose-300">−{file.deletions}</span></div>
-    <div className="max-h-[230px] overflow-auto py-1">{file.patch.split('\n').map((text,index)=>{
+  return <div className="cl-diff">
+    <div className="cl-diff-head"><span className="cl-diff-path">{file.path}</span><span className="cl-diff-stat"><span className="is-add">+{file.additions}</span><span className="is-del">−{file.deletions}</span></span></div>
+    <div className="cl-diff-body">{file.patch.split('\n').map((text,index)=>{
       const newLine = file.line_map[String(index+1)];
       const notes = newLine ? byLine.get(newLine)||[] : [];
-      const tone = text.startsWith('+')?'bg-emerald-400/[.04] text-emerald-300':text.startsWith('-')?'bg-rose-400/[.04] text-rose-300':'text-slate-500';
-      return <div key={index} className={tone}><div className="flex gap-3 px-2 py-0.5 font-mono text-[10px]"><span className="w-8 shrink-0 text-right text-slate-600">{newLine||''}</span><span className="min-w-0 whitespace-pre-wrap break-all">{text}</span></div>{notes.map(note=><div key={note.id} className="mx-2 mb-1 rounded-md border border-violet-400/25 bg-violet-400/10 px-2 py-1 text-[9px] text-violet-200"><span className={`mr-1 font-semibold uppercase ${severityClass(note.severity)}`}>{note.severity}</span>{note.title}</div>)}</div>;
+      const tone = text.startsWith('+')?'is-add':text.startsWith('-')?'is-del':'is-context';
+      return <div key={index} className={`cl-diff-line ${tone}`}>
+        <div className="cl-diff-row"><span className="cl-diff-num">{newLine||''}</span><span className="cl-diff-text">{text}</span></div>
+        {notes.map(note=><div key={note.id} className="cl-note"><b>{note.severity}</b>{note.title}</div>)}
+      </div>;
     })}</div>
   </div>
 }
-function FindingCard({finding:f}:{finding:Finding}){return <div className="rounded-xl border border-line bg-[#0d111c] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-xs font-semibold">{f.title}</div><span className={`rounded-md px-2 py-1 text-[9px] font-semibold uppercase ${severityClass(f.severity)}`}>{f.severity}</span></div><div className="mt-1.5 flex flex-wrap gap-2 text-[10px] text-slate-500"><span>{f.category}</span>{f.line&&<span>· Line {f.line}</span>}{f.file&&<span>· {f.file}</span>}</div><p className="mt-2 text-[11px] leading-5 text-slate-400">{f.description}</p>{f.snippet&&<pre className="mt-2 overflow-x-auto rounded-md bg-black/30 p-2 text-[10px] text-rose-200">{f.snippet}</pre>}<div className="mt-2 rounded-lg border border-emerald-400/10 bg-emerald-400/[.04] p-2.5"><div className="mb-1 flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-emerald-300"><CheckCircle2 size={11}/> Recommendation</div><p className="text-[10px] leading-4 text-slate-300">{f.recommendation}</p></div></div>}
+
+function FindingCard({finding:f}:{finding:Finding}){return <article className="cl-finding">
+  <div className="cl-finding-head"><h4>{f.title}</h4><span className={severityClass(f.severity)}>{f.severity}</span></div>
+  <div className="cl-finding-meta"><span>{f.category}</span>{f.line&&<span>Line {f.line}</span>}{f.file&&<span>{f.file}</span>}</div>
+  <p className="cl-finding-desc">{f.description}</p>
+  {f.snippet&&<pre className="cl-snippet">{f.snippet}</pre>}
+  <div className="cl-reco"><div className="cl-reco-label"><CheckCircle2 size={11}/> Recommendation</div><p>{f.recommendation}</p></div>
+</article>}
