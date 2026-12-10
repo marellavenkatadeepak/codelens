@@ -325,17 +325,19 @@ Create an OAuth App under **GitHub → Settings → Developer settings → OAuth
 
 - **Application name:** `CodeLens`
 - **Homepage URL:** `http://localhost:3000` (and the deployed dashboard URL)
-- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback` (and `https://<backend-domain>/api/auth/github/callback`)
+- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback` (and `https://<dashboard-domain>/api/auth/github/callback`)
 
-Then set:
+Then set the client credentials on the API service and point the redirect at the dashboard origin:
 
 ```env
 GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
-GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
+GITHUB_OAUTH_REDIRECT_URI=https://<dashboard-domain>/api/auth/github/callback
 ```
 
-The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. Sign-in opens `/api/auth/github/start?redirect=1` as a top-level navigation so the state cookie is first-party on the API origin. The callback redirects to the dashboard with a one-time token in the fragment; the dashboard removes it from the address bar and exchanges it at `/api/auth/session` for an httpOnly session cookie. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
+For local development the redirect stays `http://localhost:8000/api/auth/github/callback`.
+
+The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. Sign-in opens `/api/auth/github/start?redirect=1` on the dashboard origin as a top-level navigation, so the state cookie is first-party there and returned when GitHub redirects to the proxied `/api/auth/github/callback`. The callback redirects to the dashboard with a one-time token in the fragment; the dashboard removes it from the address bar and exchanges it at `/api/auth/session` for an httpOnly session cookie. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
 
 ---
 
@@ -443,7 +445,7 @@ The backend is a **Vercel Python 3.12 serverless function** (`backend/api/index.
 | `GEMINI_API_KEY` | Optional | Enables AI enrichment |
 | `GITHUB_TOKEN` | Optional | Public repo scans without login |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional | GitHub sign-in |
-| `GITHUB_OAUTH_REDIRECT_URI` | Optional | `https://<backend-domain>/api/auth/github/callback` |
+| `GITHUB_OAUTH_REDIRECT_URI` | Optional | `https://<dashboard-domain>/api/auth/github/callback` |
 
 ### Frontend environment variable (`codelens`)
 
@@ -516,6 +518,7 @@ Before a commercial launch, add per-user limits for review endpoints, request/re
 | Distributed rate limiting | Moved auth limit counters into a shared `rate_limit_counters` table so all serverless instances enforce one budget, with an in-process fallback |
 | Cookie sessions | Moved dashboard auth from `localStorage` to httpOnly, SameSite=Lax cookies proxied same-origin, with double-submit CSRF headers, origin checks and a GitHub token-to-session exchange |
 | Interface redesign | Rebuilt auth and workbench in the Cobalt documentation system: near-white paper, Familjen Grotesk and IBM Plex Sans, graphite editor and diff surfaces, cut-corner panels, keycap buttons, and one electric cobalt signal; removed the unused Tailwind pipeline |
+| GitHub sign-in live | Configured the production OAuth app with the dashboard-origin callback, set the API client credentials, styled the callback screen, and verified GitHub sign-in plus linked repository listing end-to-end |
 
 ---
 
