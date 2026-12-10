@@ -1,9 +1,8 @@
 import { getCsrfToken, type AuthUser } from './auth';
 
 // Browser requests stay on the dashboard origin and are proxied to the API.
-// The public API base is only needed for the GitHub OAuth redirect.
+// GitHub sign-in also starts here so the OAuth state cookie stays first-party.
 const API = '';
-const API_ABS = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export type { AuthUser };
 export type Finding = { id:string; title:string; severity:string; category:string; line?:number|null; file?:string; position?:number; description:string; recommendation:string; snippet?:string|null };
@@ -43,7 +42,7 @@ export const githubAuthUrl = (link = false) =>
 
 /** Open GitHub sign-in as a top-level navigation so the OAuth state cookie is first-party. */
 export function startGithubSignIn(): void {
-  window.location.href = `${API_ABS}/api/auth/github/start?redirect=1`;
+  window.location.href = '/api/auth/github/start?redirect=1';
 }
 
 export const exchangeSession = (accessToken: string) =>
