@@ -5,6 +5,7 @@ import { exchangeSession } from '../../../lib/api';
 
 export default function GithubCallback() {
   const [message, setMessage] = useState('Finishing GitHub sign-in…');
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
@@ -14,24 +15,47 @@ export default function GithubCallback() {
     window.history.replaceState(null, '', window.location.pathname);
 
     if (error) {
+      setFailed(true);
       setMessage(`GitHub sign-in failed: ${error} You can close this tab and try again.`);
       return;
     }
     if (!token) {
+      setFailed(true);
       setMessage('No sign-in token was returned. Please try again from the dashboard.');
       return;
     }
 
     exchangeSession(token)
       .then(() => window.location.replace('/'))
-      .catch(() => setMessage('Your session could not be verified. Please try signing in again.'));
+      .catch(() => {
+        setFailed(true);
+        setMessage('Your session could not be verified. Please try signing in again.');
+      });
   }, []);
 
-  return <main className="grid-bg flex min-h-screen items-center justify-center px-5">
-    <div className="glass w-full max-w-md rounded-2xl p-6 text-center">
-      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300 ring-1 ring-violet-400/30"><Code2 size={22}/></div>
-      <div className="text-sm font-semibold">CodeLens</div>
-      <div className="mt-3 flex items-center justify-center gap-2 text-xs text-slate-400"><Loader2 size={14} className="animate-spin"/> {message}</div>
-    </div>
-  </main>;
+  return (
+    <main className="cl-auth">
+      <div className="cl-auth-frame">
+        <div className="cl-auth-brand">
+          <span className="cl-mark">
+            <Code2 size={18} />
+          </span>
+          <div>
+            <div className="cl-wordmark">CodeLens</div>
+            <div className="cl-hint">Code review</div>
+          </div>
+        </div>
+
+        <div className="cl-auth-copy">
+          <h1>Connecting GitHub</h1>
+          <p>We verify your GitHub account, then return you to the workspace automatically.</p>
+        </div>
+
+        <div className={`cl-inline-status${failed ? ' cl-error-text' : ''}`} role="status" aria-live="polite">
+          {!failed && <Loader2 size={14} className="spin" aria-hidden="true" />}
+          <span>{message}</span>
+        </div>
+      </div>
+    </main>
+  );
 }
