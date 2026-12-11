@@ -5,7 +5,7 @@ from .config import settings
 async def enrich_with_ai(code: str, language: str, findings: list[dict]) -> tuple[str, list[dict]]:
     """Optional Gemini enrichment. Falls back cleanly when no key/network is configured."""
     if not settings.gemini_api_key:
-        return "AI enrichment is disabled. Add GEMINI_API_KEY to backend/.env to enable it; deterministic checks are still active.", findings
+        return "AI enrichment is turned off for this deployment. Deterministic checks are still active.", findings
     prompt = f"Review this {language} code for correctness, security, performance and maintainability. Return ONLY JSON with keys summary (string) and additional_findings (array of objects with title,severity,category,line,description,recommendation). Do not repeat these existing findings: {json.dumps(findings)}. Code:\n```\n{code[:25000]}\n```"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
     try:

@@ -158,7 +158,7 @@ backend/
     database.py         Engine and session management
     config.py           Settings
   migrations/versions/  Alembic revisions 0001–0003
-  tests/                Pytest suite (24 tests)
+  tests/                Pytest suite (25 tests)
   requirements.txt
   vercel.json           Serverless function + rewrite config
   Dockerfile
@@ -397,7 +397,7 @@ pytest -q
 
 The suite covers the analyzer rules, authentication and ownership, GitHub PR mapping, and the background job lifecycle.
 
-Current status: **24 passed**.
+Current status: **25 passed**.
 
 Frontend verification:
 
