@@ -534,6 +534,15 @@ Before a commercial launch, add per-user limits for review endpoints, request/re
 
 ---
 
+## Related Projects
+
+Part of a three-project portfolio:
+
+- [Sentinel](https://sentinel-green-tau.vercel.app) — explainable phishing and URL threat triage.
+- [CloudPulse](https://cloudpulse-inky.vercel.app) — synthetic uptime, latency and incident monitoring.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
