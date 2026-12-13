@@ -16,8 +16,15 @@ CodeLens is a full-stack code-review platform that combines **deterministic stat
 
 ---
 
+## Screenshots
+
+![CodeLens workbench showing a completed review with score, severity counts and inline findings](docs/screenshots/codelens-workbench.jpg)
+
+---
+
 ## Table of Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Tech Stack](#tech-stack)
 - [Architecture](#architecture)
