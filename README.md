@@ -527,6 +527,7 @@ Before a commercial launch, add per-user limits for review endpoints, request/re
 | Interface redesign | Rebuilt auth and workbench in the Cobalt documentation system: near-white paper, Familjen Grotesk and IBM Plex Sans, graphite editor and diff surfaces, cut-corner panels, keycap buttons, and one electric cobalt signal; removed the unused Tailwind pipeline |
 | GitHub sign-in live | Configured the production OAuth app with the dashboard-origin callback, set the API client credentials, styled the callback screen, and verified GitHub sign-in plus linked repository listing end-to-end |
 | Final QA | Re-ran the 25-test suite, confirmed the CI build is green, verified live health and security headers, added a regression test for the no-key AI fallback, and reworded that fallback so the public UI no longer points at backend files |
+| Social previews | Added Open Graph and Twitter card metadata with the workbench screenshot so shared demo links render a real preview; verified live |
 
 ---
 
