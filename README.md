@@ -16,6 +16,23 @@ CodeLens is a full-stack code-review platform that combines **deterministic stat
 
 ---
 
+## How to read the code
+
+Start with the [analyzer](backend/app/analyzer.py) for deterministic checks, then follow [review scoring and storage](backend/app/review_service.py). The [analyzer tests](backend/tests/test_analyzer.py) exercise rules without requiring an AI provider.
+
+After backend setup, run `python -m pytest -q tests/test_analyzer.py` from `backend/`. A clean result only covers the rules implemented for that language. Review each finding before changing code.
+
+```mermaid
+flowchart LR
+    UI[Next.js] --> API[FastAPI]
+    API --> Rules[Static checks]
+    API -. Optional .-> AI[Gemini]
+    Rules --> Review[Review findings]
+    AI --> Review
+```
+
+Individual project by Marella Venkata Deepak. Automated dependency updates are tracked separately.
+
 ## Screenshots
 
 ![CodeLens workbench showing a completed review with score, severity counts and inline findings](docs/screenshots/codelens-workbench.jpg)
