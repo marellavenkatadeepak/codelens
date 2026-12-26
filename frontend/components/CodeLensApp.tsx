@@ -46,7 +46,10 @@ export default function CodeLensApp(){
     try { const {url}=await githubAuthUrl(true); window.location.href=url; }
     catch(e){ setError(e instanceof Error?e.message:'Could not connect GitHub'); }
   };
+  const limit=100_000;
+  const length=Array.from(code).length;
   const run=async()=>{
+    if(tab==='code' && length>limit)return;
     setLoading(true);setError('');setResult(null);
     try{
       if(background&&(tab==='github'||tab==='pull-request')){
@@ -95,7 +98,7 @@ export default function CodeLensApp(){
           <p>Run static analysis on a snippet, repository or pull request. Every finding maps to a line and a fix.</p>
         </div>
         <div className="cl-intro-meta">
-          <span>100 KB limit</span>
+          {tab==='code' && <span>100,000 character limit</span>}
           <span>Code is never executed</span>
         </div>
       </section>
@@ -121,9 +124,13 @@ export default function CodeLensApp(){
             </div>
             <div className="cl-editor">
               <div className="cl-editor-head"><span className="cl-file">{language==='python'?'main.py':`main.${language==='typescript'?'ts':language==='javascript'?'js':language}`}</span><span>{code.split('\n').length} lines</span></div>
-              <textarea spellCheck={false} value={code} onChange={e=>setCode(e.target.value)} className="cl-textarea" placeholder="Paste your code here..."/>
+              <textarea aria-label="Source code" aria-describedby="capacity" aria-invalid={length>limit} spellCheck={false} value={code} onChange={e=>setCode(e.target.value)} className="cl-textarea" placeholder="Paste your code here..."/>
             </div>
-            <div className="cl-editor-foot"><span>Up to 100 KB. Code is analyzed, never executed.</span><button onClick={()=>setCode(sample)} className="cl-link">Load sample</button></div>
+            <div className="cl-editor-foot"><span id="capacity">
+              <meter aria-label="Snippet length" max={limit} value={Math.min(length,limit)}/>
+              {length.toLocaleString('en-US')} / 100,000 characters
+              {length>limit && <strong role="alert"> · Shorten by {length-limit}</strong>}
+            </span><button onClick={()=>setCode(sample)} className="cl-link">Load sample</button></div>
           </>}
 
           {tab==='github'&&<div className="cl-source">
@@ -181,7 +188,7 @@ export default function CodeLensApp(){
               {tab!=='code'&&<label className="cl-check"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)}/> Run in background</label>}
               <span className="cl-secure"><LockKeyhole size={11}/> Submitted code is not executed</span>
             </div>
-            <button disabled={loading||(tab==='code'?!code.trim():tab==='pull-request'?!repo||!prNumber:!repo)} onClick={run} className="key key-primary key-block cl-run">
+            <button disabled={loading||(tab==='code'?!code.trim()||length>limit:tab==='pull-request'?!repo||!prNumber:!repo)} onClick={run} className="key key-primary key-block cl-run">
               {loading?<><Loader2 size={16} className="spin"/> Analyzing code…</>:<><Zap size={16}/> {background&&tab!=='code'?'Queue background review':'Run code review'}</>}
             </button>
             {error&&<div className="cl-error">{error}</div>}

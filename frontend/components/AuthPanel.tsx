@@ -34,7 +34,14 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
     }
   }
 
-  return <main className="cl-auth">
+  return <main className="cl-auth cl-entry">
+    <aside className="cl-poster" aria-hidden="true">
+      <span>CODELENS / STATIC ANALYSIS</span>
+      <svg viewBox="0 0 360 200" fill="none" stroke="currentColor" strokeWidth="2">
+        {Array.from({length:15},(_,i)=><path key={i} transform={`translate(${i*5} 0)`} d="M89 25 17 100 89 175 M172 7 116 193 M199 25 271 100 199 175"/>)}
+      </svg>
+      <strong>Review<br/>line by line.</strong>
+    </aside>
     <div className="cl-auth-frame">
       <div className="cl-auth-brand">
         <span className="cl-mark"><Code2 size={18}/></span>
@@ -45,7 +52,7 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
       </div>
 
       <div className="cl-auth-copy">
-        <h1>Sign in to keep your reviews</h1>
+        <h1>{mode === 'register' ? 'Create your account' : 'Welcome back'}</h1>
         <p>Review snippets, repositories and pull requests. Every finding maps to a line and a fix.</p>
       </div>
 

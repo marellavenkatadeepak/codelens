@@ -366,3 +366,33 @@ button { color: inherit; }
   .cl-auth { padding: var(--space-sm); }
   .cl-auth-frame { padding: 20px; }
 }
+
+.cl-entry { align-content:center; grid-template-columns:minmax(0,420px); justify-content:center; gap:12px }
+.cl-poster {
+  position:relative; isolation:isolate; overflow:hidden; width:100%; color:white;
+  background:radial-gradient(ellipse at 70% 30%,#3976ff,#1c43bd 43%,#091945 90%);
+  border-radius:18px 4px; padding:20px; display:flex; align-items:center; justify-content:space-between;
+}
+.cl-poster::before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(90deg,#ffffff24,transparent 3px,#010b3940 12px);
+  mask-image:linear-gradient(100deg,transparent 10%,black 90%);
+}
+.cl-poster svg{width:45%;color:#affff4}
+.cl-poster strong{font:600 clamp(24px,6vw,32px)/.98 var(--font-display);letter-spacing:-.055em;order:-1;position:relative}
+.cl-poster span{display:none}
+#capacity{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+#capacity meter{width:72px}
+#capacity strong{color:var(--color-error)}
+.cl-editor-foot .cl-link{white-space:nowrap}
+@media(min-width:900px){
+ .cl-entry{grid-template-columns:minmax(0,440px) minmax(0,420px);gap:22px;align-content:center}
+ .cl-poster{align-self:stretch;flex-direction:column;align-items:start;padding:32px}
+ .cl-poster strong{order:0;font-size:clamp(52px,5vw,72px)}
+ .cl-poster svg{width:100%}
+ .cl-poster span{display:block;font:12px var(--font-outlier);letter-spacing:.09em}
+}
+@media(prefers-reduced-motion:no-preference){
+ .cl-poster svg{transition:transform .48s var(--ease-out)}
+ .cl-entry:focus-within .cl-poster svg{transform:scale(1.06)}
+}
