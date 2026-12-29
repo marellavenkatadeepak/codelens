@@ -5,6 +5,7 @@ import GithubIcon from './GithubIcon';
 import { login, register, startGithubSignIn, type AuthUser } from '../lib/api';
 
 export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void }) {
+  const [fixed, setFixed] = useState(false);
   const [mode, setMode] = useState<'register' | 'login'>('register');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -35,12 +36,18 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
   }
 
   return <main className="cl-auth cl-entry">
-    <aside className="cl-poster" aria-hidden="true">
+    <aside className="cl-poster" aria-label="Example review">
       <span>CODELENS / STATIC ANALYSIS</span>
-      <svg viewBox="0 0 360 200" fill="none" stroke="currentColor" strokeWidth="2">
+      <svg aria-hidden="true" viewBox="0 0 360 200" fill="none" stroke="currentColor" strokeWidth="2">
         {Array.from({length:15},(_,i)=><path key={i} transform={`translate(${i*5} 0)`} d="M89 25 17 100 89 175 M172 7 116 193 M199 25 271 100 199 175"/>)}
       </svg>
       <strong>Review<br/>line by line.</strong>
+      <div className="review-demo">
+        <div>Example · cart.py</div>
+        <pre aria-live="polite"><code>{'def total(items):'}<mark data-fixed={fixed} key={String(fixed)}>{fixed ? '+   return sum(items)' : '−   return sum(set(items))'}</mark></code></pre>
+        <p>{fixed ? 'Both $5 items count. The total is $10.' : 'A set drops duplicate prices. Two $5 items ring up as $5.'}</p>
+        <button type="button" onClick={()=>setFixed(!fixed)}>{fixed ? 'Show original' : 'Preview fix'}</button>
+      </div>
     </aside>
     <div className="cl-auth-frame">
       <div className="cl-auth-brand">
