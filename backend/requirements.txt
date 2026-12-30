@@ -8,5 +8,5 @@ bcrypt==4.2.1
 PyJWT==2.15.1
 cryptography==51.0.1
 alembic==1.14.0
-pytest==8.3.5
+pytest==9.2.0
 webauthn==3.1.0
