@@ -14,7 +14,7 @@ from sqlalchemy import Column, ForeignKey, Integer, String, UniqueConstraint, fu
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import auth
+from . import auth, firebase_google
 from .models import Base, User
 from .config import settings
 
@@ -115,7 +115,7 @@ def install(app, get_db, current_user, rate_limit):
     @app.get("/api/auth/providers")
     def providers(response: Response):
         response.headers.update(NO_CACHE)
-        return [p for p in PROVIDERS if credentials(p)]
+        return [p for p in PROVIDERS if credentials(p) or (p == "google" and firebase_google.config())]
 
     @app.get("/api/auth/connections")
     def connections(user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -160,6 +160,33 @@ def install(app, get_db, current_user, rate_limit):
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return finish("failed")
 
+        return complete(provider, subject, email, name, linking, request, db, finish, token, flow)
+
+    @app.get("/api/auth/firebase")
+    def firebase_config():
+        return JSONResponse(firebase_google.config(), headers=NO_CACHE)
+
+    @app.post("/api/auth/firebase", dependencies=[Depends(rate_limit)])
+    def firebase_login(request: Request, payload: dict, db: Session = Depends(get_db)):
+        if not firebase_google.config() or request.headers.get("origin") != ORIGIN:
+            raise HTTPException(403, "Google sign-in unavailable")
+        token = payload.get("idToken")
+        linking = payload.get("link", False)
+        if not isinstance(token, str) or len(token) > 16384 or type(linking) is not bool:
+            raise HTTPException(400, "Invalid sign-in request")
+        if linking and not request.cookies.get(auth.ACCESS_COOKIE):
+            raise HTTPException(401, "Sign in again")
+        try:
+            subject, email, name = firebase_google.verify(token)
+        except (jwt.PyJWTError, ValueError, KeyError, TypeError, AttributeError, IndexError, httpx.HTTPError):
+            raise HTTPException(401, "Invalid Google sign-in") from None
+
+        def result(status):
+            return JSONResponse({"status": status}, headers=NO_CACHE)
+
+        return complete("google", subject, email, name, linking, request, db, result)
+
+    def complete(provider, subject, email, name, linking, request, db, respond, token=None, flow=None):
         identity = db.get(Identity, (provider, subject))
         # Resolve GitHub accounts created before the identity table existed.
         previous = db.query(User).filter_by(github_id=subject).first() if provider == "github" else None
@@ -168,27 +195,27 @@ def install(app, get_db, current_user, rate_limit):
                 try:
                     user = current_user(request=request, token=None, db=db)
                 except HTTPException:
-                    return finish("expired")
+                    return respond("expired")
                 if identity and identity.user_id != user.id:
-                    return finish("conflict")
+                    return respond("conflict")
             elif previous:
                 user = previous
             elif identity:
                 user = db.get(User, identity.user_id)
             else:
                 if db.query(User).filter(func.lower(User.email) == email).first():
-                    return finish("existing")
+                    return respond("existing")
                 user = User(email=email, username="member-" + secrets.token_hex(8),
                             hashed_password=auth.hash_password(secrets.token_urlsafe(32)))
                 db.add(user)
                 db.flush()
             if not user or not getattr(user, "is_active", True):
-                return finish("disabled")
+                return respond("disabled")
             if provider == "github":
                 if (previous and previous.id != user.id) or user.github_id not in (None, subject):
-                    return finish("conflict")
+                    return respond("conflict")
                 user.github_id = subject
-                if linking and flow.get("repositories"):
+                if linking and flow and flow.get("repositories"):
                     user.github_login = name
                     user.github_access_token = auth.encrypt_secret(token)
             if not identity:
@@ -196,9 +223,9 @@ def install(app, get_db, current_user, rate_limit):
             db.commit()
         except IntegrityError:
             db.rollback()
-            return finish("conflict")
+            return respond("conflict")
         if linking:
-            return finish("linked")
-        response = finish("success")
+            return respond("linked")
+        response = respond("success")
         auth.set_auth_cookies(response, auth.create_access_token(user.id))
         return response
