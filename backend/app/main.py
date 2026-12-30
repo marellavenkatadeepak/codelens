@@ -1,36 +1,29 @@
 import logging
 import os
-import re
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from alembic import command
 from alembic.config import Config
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from .auth import (
     create_access_token,
-    create_oauth_state,
-    decode_access_token,
-    decode_oauth_state,
     decrypt_secret,
-    encrypt_secret,
     get_current_user,
     hash_password,
     verify_password,
 )
 from .config import settings
 from .database import Base, engine, get_db
-from .github import exchange_code_for_token, fetch_authenticated_user, fetch_user_repositories
+from .github import fetch_user_repositories
 from . import auth, jobs, ratelimit, review_service
 from .models import Review, User
+from . import social
 from .security import CsrfMiddleware, SecurityHeadersMiddleware
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
@@ -92,7 +85,7 @@ app.add_middleware(
     auth_cookie=auth.ACCESS_COOKIE,
     csrf_cookie=auth.CSRF_COOKIE,
     allowed_origins=set(allowed_origins),
-    exempt_paths={"/api/auth/login", "/api/auth/register", "/api/auth/session"},
+    exempt_paths={"/api/auth/login", "/api/auth/register"},
 )
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(SecurityHeadersMiddleware)
@@ -101,11 +94,6 @@ ratelimit.configure(engine)
 
 def auth_rate_limit(request: Request) -> None:
     ratelimit.enforce_auth(request)
-
-OAUTH_COOKIE = "codelens_oauth_state"
-GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
-GITHUB_SCOPES = "read:user repo"
-
 
 @app.get("/health")
 def health():
@@ -139,23 +127,6 @@ def login(request: LoginRequest, response: Response, db: Session = Depends(get_d
     return {"access_token": token, "token_type": "bearer", "user": UserOut.model_validate(user)}
 
 
-class SessionRequest(BaseModel):
-    access_token: str
-
-
-@app.post("/api/auth/session", response_model=UserOut)
-def exchange_session(request: SessionRequest, response: Response, db: Session = Depends(get_db)):
-    """Exchange a GitHub sign-in token for an httpOnly session cookie."""
-    subject = decode_access_token(request.access_token)
-    if not subject or not subject.isdigit():
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token")
-    user = db.get(User, int(subject))
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token")
-    auth.set_auth_cookies(response, request.access_token)
-    return UserOut.model_validate(user)
-
-
 @app.post("/api/auth/logout")
 def logout(response: Response):
     auth.clear_auth_cookies(response)
@@ -165,139 +136,6 @@ def logout(response: Response):
 @app.get("/api/auth/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
-
-
-def _oauth_response(user_id: int | None = None) -> tuple[str, str]:
-    state = create_oauth_state(user_id)
-    query = urlencode({
-        "client_id": settings.github_client_id,
-        "redirect_uri": settings.github_oauth_redirect_uri,
-        "scope": GITHUB_SCOPES,
-        "state": state,
-    })
-    return f"{GITHUB_AUTHORIZE_URL}?{query}", state
-
-
-def _set_oauth_cookie(response: Response, state: str) -> None:
-    response.set_cookie(
-        OAUTH_COOKIE,
-        state,
-        max_age=600,
-        httponly=True,
-        samesite="lax",
-        secure=settings.frontend_origin.startswith("https://"),
-        path="/",
-    )
-
-
-@app.get("/api/auth/github/start")
-def github_oauth_start(response: Response, redirect: bool = False):
-    """Begin GitHub sign-in for a new or existing CodeLens user.
-
-    With ``redirect=1`` the endpoint answers with a 302 so the browser can open
-    it as a top-level navigation; the OAuth state cookie is then first-party on
-    the API origin and is returned by GitHub on the callback.
-    """
-    url, state = _oauth_response()
-    if redirect:
-        target = RedirectResponse(url)
-        _set_oauth_cookie(target, state)
-        return target
-    _set_oauth_cookie(response, state)
-    return {"url": url}
-
-
-@app.get("/api/auth/github/link")
-def github_oauth_link(response: Response, current_user: User = Depends(get_current_user)):
-    """Connect GitHub to the currently signed-in CodeLens account."""
-    url, state = _oauth_response(current_user.id)
-    _set_oauth_cookie(response, state)
-    return {"url": url}
-
-
-def _oauth_error(message: str, *, delete_cookie: bool = True) -> RedirectResponse:
-    target = f"{settings.frontend_origin.rstrip('/')}/auth/github#error={quote(message)}"
-    response = RedirectResponse(target)
-    if delete_cookie:
-        response.delete_cookie(OAUTH_COOKIE, path="/")
-    return response
-
-
-def _unique_username(db: Session, login: str, email: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9_.-]", "-", login or email.split("@")[0] or "github-user")[:45]
-    username = base
-    suffix = 1
-    while db.query(User).filter(User.username == username).first():
-        username = f"{base[:40]}-{suffix}"
-        suffix += 1
-    return username
-
-
-@app.get("/api/auth/github/callback")
-async def github_oauth_callback(request: Request, code: str | None = None, state: str | None = None,
-                                error: str | None = None, db: Session = Depends(get_db)):
-    expected_state = request.cookies.get(OAUTH_COOKIE)
-    if error:
-        return _oauth_error(f"GitHub authorization cancelled: {error}")
-    if not code or not state:
-        return _oauth_error("GitHub OAuth state mismatch. Please try again.")
-
-    payload = decode_oauth_state(state)
-    if not payload:
-        return _oauth_error("GitHub OAuth state expired. Please try again.")
-
-    # Sign-in requires the state cookie. Linking is bound to an account by the
-    # signed state, so it can complete from the API domain without the cookie.
-    if expected_state:
-        if state != expected_state:
-            return _oauth_error("GitHub OAuth state mismatch. Please try again.")
-    elif not payload.get("uid"):
-        return _oauth_error("GitHub OAuth state mismatch. Please try again.")
-
-    try:
-        access_token = await exchange_code_for_token(code)
-        profile = await fetch_authenticated_user(access_token)
-    except Exception as exc:
-        return _oauth_error(f"GitHub sign-in failed: {type(exc).__name__}")
-
-    github_id = str(profile.get("id", ""))
-    if not github_id:
-        return _oauth_error("GitHub did not return a user id.")
-    github_login = profile.get("login") or f"github-{github_id}"
-    email = (profile.get("email") or f"{github_login}@users.noreply.github.com").strip().lower()
-    by_github_id = db.query(User).filter(User.github_id == github_id).first()
-
-    user: User | None
-    linked_user_id = payload.get("uid")
-    if linked_user_id:
-        user = db.get(User, int(linked_user_id))
-        if not user:
-            return _oauth_error("The signed-in account no longer exists.")
-        if by_github_id and by_github_id.id != user.id:
-            return _oauth_error("That GitHub account is already linked to another user.")
-    else:
-        user = by_github_id or db.query(User).filter(User.email == email).first()
-        if not user:
-            user = User(
-                email=email,
-                username=_unique_username(db, github_login, email),
-                hashed_password=hash_password(secrets.token_urlsafe(32)),
-            )
-            db.add(user)
-        elif user.github_id and user.github_id != github_id:
-            return _oauth_error("An account with this email is linked to a different GitHub identity.")
-
-    user.github_id = github_id
-    user.github_login = github_login
-    user.github_access_token = encrypt_secret(access_token)
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    target = f"{settings.frontend_origin.rstrip('/')}/auth/github#token={quote(create_access_token(user.id))}"
-    response = RedirectResponse(target)
-    response.delete_cookie(OAUTH_COOKIE, path="/")
-    return response
 
 
 @app.get("/api/github/repos", response_model=list[GitHubRepo])
@@ -391,3 +229,6 @@ def get_review(review_id: int, current_user: User = Depends(get_current_user), d
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
     return review_service.review_payload(review)
+
+
+social.install(app, get_db, get_current_user, auth_rate_limit)

@@ -19,35 +19,6 @@ def _headers(access_token: str | None = None) -> dict[str, str]:
     return headers
 
 
-async def exchange_code_for_token(code: str) -> str:
-    """Exchange a short-lived OAuth code for a GitHub access token."""
-    async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.post(
-            "https://github.com/login/oauth/access_token",
-            data={
-                "client_id": settings.github_client_id,
-                "client_secret": settings.github_client_secret,
-                "code": code,
-                "redirect_uri": settings.github_oauth_redirect_uri,
-            },
-            headers={"Accept": "application/json"},
-        )
-        response.raise_for_status()
-        payload = response.json()
-    token = payload.get("access_token")
-    if not token:
-        detail = payload.get("error_description") or payload.get("error") or "GitHub OAuth exchange failed"
-        raise RuntimeError(detail)
-    return token
-
-
-async def fetch_authenticated_user(access_token: str) -> dict:
-    async with httpx.AsyncClient(timeout=25, headers=_headers(access_token)) as client:
-        response = await client.get(f"{GITHUB_API}/user")
-        response.raise_for_status()
-        return response.json()
-
-
 async def fetch_user_repositories(access_token: str, limit: int = 100) -> list[dict]:
     """List repositories visible to the connected GitHub account."""
     async with httpx.AsyncClient(timeout=25, headers=_headers(access_token)) as client:

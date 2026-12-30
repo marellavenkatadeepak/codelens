@@ -10,7 +10,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 10080
     github_client_id: str = ""
     github_client_secret: str = ""
-    github_oauth_redirect_uri: str = "http://localhost:8000/api/auth/github/callback"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    oauth_origin: str = "https://codelens-rosy.vercel.app"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()

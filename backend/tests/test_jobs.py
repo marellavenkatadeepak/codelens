@@ -1,14 +1,3 @@
-import atexit
-import os
-import tempfile
-
-_db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_db_file.close()
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{_db_file.name}")
-os.environ.setdefault("JWT_SECRET", "test-secret")
-os.environ.setdefault("CODELENS_DISABLE_WORKER", "1")
-os.environ.setdefault("CODELENS_SKIP_MIGRATIONS", "1")
-
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -18,13 +7,6 @@ from app.database import engine, get_db
 from app.main import app
 
 
-def _cleanup():
-    engine.dispose()
-    if os.environ.get("DATABASE_URL", "").endswith(_db_file.name) and os.path.exists(_db_file.name):
-        os.remove(_db_file.name)
-
-
-atexit.register(_cleanup)
 TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

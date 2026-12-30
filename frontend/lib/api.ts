@@ -37,16 +37,8 @@ export const login = (body:{email:string;password:string}) =>
 
 export const me = () => request<AuthUser>('/api/auth/me');
 
-export const githubAuthUrl = (link = false) =>
-  request<{ url:string }>(`/api/auth/github/${link ? 'link' : 'start'}`);
-
-/** Open GitHub sign-in as a top-level navigation so the OAuth state cookie is first-party. */
-export function startGithubSignIn(): void {
-  window.location.href = '/api/auth/github/start?redirect=1';
-}
-
-export const exchangeSession = (accessToken: string) =>
-  request<AuthUser>('/api/auth/session', { method:'POST', body: JSON.stringify({ access_token: accessToken }) });
+export const githubAuthUrl = () =>
+  request<{ url:string }>('/api/auth/github/repositories', {method:'POST'});
 
 export const logout = () => request<{ ok: boolean }>('/api/auth/logout', { method:'POST' });
 

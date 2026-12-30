@@ -57,30 +57,6 @@ def decode_access_token(token: str) -> str | None:
         return None
 
 
-def create_oauth_state(user_id: int | None = None) -> str:
-    """Short-lived CSRF token for the GitHub OAuth redirect.
-
-    When user_id is present, the callback links the GitHub account to that user
-    instead of creating a new one.
-    """
-    now = datetime.now(timezone.utc)
-    payload: dict[str, str] = {
-        "nonce": secrets.token_urlsafe(24),
-        "iat": now,
-        "exp": now + timedelta(minutes=10),
-    }
-    if user_id is not None:
-        payload["uid"] = str(user_id)
-    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
-
-
-def decode_oauth_state(state: str) -> dict | None:
-    try:
-        return jwt.decode(state, settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError:
-        return None
-
-
 def _fernet() -> Fernet:
     key = base64.urlsafe_b64encode(hashlib.sha256(settings.jwt_secret.encode("utf-8")).digest())
     return Fernet(key)

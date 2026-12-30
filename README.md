@@ -285,7 +285,7 @@ npm run dev
 | `GITHUB_TOKEN` | No | — | Server-wide token for unauthenticated public repo scans |
 | `GITHUB_CLIENT_ID` | No | — | GitHub OAuth app client id |
 | `GITHUB_CLIENT_SECRET` | No | — | GitHub OAuth app secret |
-| `GITHUB_OAUTH_REDIRECT_URI` | No | `http://localhost:8000/api/auth/github/callback` | OAuth callback |
+| `OAUTH_ORIGIN` | No | Production dashboard | Browser-facing origin for both provider callbacks |
 | `CODELENS_DISABLE_WORKER` | Serverless | — | Set `1` to disable the in-process job poller |
 | `CODELENS_SKIP_MIGRATIONS` | No | — | Set `1` only for controlled test databases |
 | `RATE_LIMIT_AUTH` | No | `60` | Auth requests per IP per window (`0` disables) |
@@ -326,25 +326,11 @@ Migrations are applied automatically on API startup. Set `CODELENS_SKIP_MIGRATIO
 
 ---
 
-## GitHub OAuth
+## Google and GitHub login
 
-Create an OAuth App under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**:
-
-- **Application name:** `CodeLens`
-- **Homepage URL:** `http://localhost:3000` (and the deployed dashboard URL)
-- **Authorization callback URL:** `http://localhost:8000/api/auth/github/callback` (and `https://<dashboard-domain>/api/auth/github/callback`)
-
-Then set the client credentials on the API service and point the redirect at the dashboard origin:
-
-```env
-GITHUB_CLIENT_ID=...
-GITHUB_CLIENT_SECRET=...
-GITHUB_OAUTH_REDIRECT_URI=https://<dashboard-domain>/api/auth/github/callback
-```
-
-For local development the redirect stays `http://localhost:8000/api/auth/github/callback`.
-
-The flow uses a short-lived, JWT-signed `state` cookie for CSRF protection. Sign-in opens `/api/auth/github/start?redirect=1` on the dashboard origin as a top-level navigation, so the state cookie is first-party there and returned when GitHub redirects to the proxied `/api/auth/github/callback`. The callback redirects to the dashboard with a one-time token in the fragment; the dashboard removes it from the address bar and exchanges it at `/api/auth/session` for an httpOnly session cookie. The returned GitHub access token is encrypted at rest with Fernet and never sent to the browser. You can sign in with GitHub from the login screen or link GitHub to an existing account from the dashboard.
+See [provider configuration and callback URLs](backend/SOCIAL_LOGIN.md).
+The server checks state and PKCE and issues a first-party session cookie directly.
+Use **Sign-in methods** to link providers. GitHub repository authorization is a separate step.
 
 ---
 
@@ -452,7 +438,7 @@ The backend is a **Vercel Python 3.12 serverless function** (`backend/api/index.
 | `GEMINI_API_KEY` | Optional | Enables AI enrichment |
 | `GITHUB_TOKEN` | Optional | Public repo scans without login |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional | GitHub sign-in |
-| `GITHUB_OAUTH_REDIRECT_URI` | Optional | `https://<dashboard-domain>/api/auth/github/callback` |
+| `OAUTH_ORIGIN` | No | Production dashboard | Browser-facing origin for both provider callbacks |
 
 ### Frontend environment variable (`codelens`)
 

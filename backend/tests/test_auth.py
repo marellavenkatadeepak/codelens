@@ -1,20 +1,11 @@
-import atexit
-import os
-import tempfile
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlsplit
 
-_db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_db_file.close()
-os.environ["DATABASE_URL"] = f"sqlite:///{_db_file.name}"
-os.environ["JWT_SECRET"] = "test-secret"
-os.environ["CODELENS_DISABLE_WORKER"] = "1"
-os.environ["CODELENS_SKIP_MIGRATIONS"] = "1"
-os.environ["RATE_LIMIT_AUTH"] = "1000"
-
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from app import social
 import app.main as main_module
 import app.review_service as review_service
 from app.auth import decrypt_secret, encrypt_secret
@@ -24,13 +15,6 @@ from app.models import User
 from app.pull_request import added_lines, patch_view
 
 
-def _cleanup_test_db():
-    engine.dispose()
-    if os.path.exists(_db_file.name):
-        os.remove(_db_file.name)
-
-
-atexit.register(_cleanup_test_db)
 TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
@@ -106,83 +90,112 @@ def test_provider_tokens_are_encrypted_at_rest():
     assert decrypt_secret(encrypted) == token
 
 
-def test_github_oauth_rejects_invalid_state(client):
-    response = client.get("/api/auth/github/callback", params={"code": "abc", "state": "tampered"},
-                          follow_redirects=False)
-    assert response.status_code == 307
-    assert "error=" in response.headers["location"]
+@pytest.fixture
+def provider(monkeypatch):
+    for key in ("GOOGLE", "GITHUB"):
+        monkeypatch.setenv(key + "_CLIENT_ID", "test-id")
+        monkeypatch.setenv(key + "_CLIENT_SECRET", "test-only-secret" * 3)
+    monkeypatch.setattr(social, "ORIGIN", "http://testserver")
+    options = {"email": "demo@example.org", "verified": True, "subject": "1234"}
+
+    def exchange(request):
+        if request.method == "POST":
+            assert b"code_verifier=" in request.content
+            return httpx.Response(200, json={"access_token": "test-provider-token"})
+        assert request.headers["Authorization"] == "Bearer test-provider-token"
+        if request.url.path == "/user":
+            data = {"id": options["subject"], "login": "demo"}
+        elif request.url.path == "/user/emails":
+            data = [{"primary": True, "verified": options["verified"], "email": options["email"]}]
+        else:
+            data = {"sub": options["subject"], "email": options["email"],
+                    "email_verified": options["verified"], "name": "Demo"}
+        return httpx.Response(200, json=data)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(social.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(exchange), **kw))
+    return options
 
 
-def test_github_signin_creates_user_and_lists_repos(client, monkeypatch):
-    async def fake_exchange(code):
-        assert code == "valid-code"
-        return "gho_test_token"
-
-    async def fake_profile(token):
-        assert token == "gho_test_token"
-        return {"id": 424242, "login": "octocat", "email": "octocat@example.com"}
-
-    async def fake_repos(token):
-        assert token == "gho_test_token"
-        return [{
-            "id": 1,
-            "full_name": "octocat/Hello-World",
-            "name": "Hello-World",
-            "private": False,
-            "language": "Python",
-            "description": "My first repo on GitHub",
-        }]
-
-    monkeypatch.setattr(main_module, "exchange_code_for_token", fake_exchange)
-    monkeypatch.setattr(main_module, "fetch_authenticated_user", fake_profile)
-    monkeypatch.setattr(main_module, "fetch_user_repositories", fake_repos)
-
-    start = client.get("/api/auth/github/start")
-    assert start.status_code == 200
-    authorize_url = start.json()["url"]
-    assert authorize_url.startswith("https://github.com/login/oauth/authorize")
-    state = parse_qs(urlparse(authorize_url).query)["state"][0]
-    assert "codelens_oauth_state" in start.cookies
-
-    callback = client.get("/api/auth/github/callback", params={"code": "valid-code", "state": state},
-                          follow_redirects=False)
-    assert callback.status_code == 307
-    target = callback.headers["location"]
-    assert "#token=" in target
-    token = parse_qs(urlparse(target).fragment)["token"][0]
-
-    profile = client.get("/api/auth/me", headers=auth_headers(token))
-    assert profile.status_code == 200
-    assert profile.json()["github_login"] == "octocat"
-
-    repos = client.get("/api/github/repos", headers=auth_headers(token))
-    assert repos.status_code == 200
-    assert repos.json()[0]["full_name"] == "octocat/Hello-World"
+def start(client, name, action="start"):
+    path = f"/api/auth/{name}/{action}"
+    if action == "start":
+        response = client.get(path, follow_redirects=False)
+        url = response.headers["location"]
+    else:
+        response = client.post(path, headers={"X-CSRF-Token": client.cookies[social.auth.CSRF_COOKIE]})
+        url = response.json()["url"]
+    assert "httponly" in response.headers["set-cookie"].lower()
+    query = parse_qs(urlsplit(url).query)
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["redirect_uri"] == [f"http://testserver/api/auth/{name}/callback"]
+    assert ("repo" in query["scope"][0].split()) == (action == "repositories")
+    return query["state"][0]
 
 
-def test_github_link_attaches_identity_to_existing_account(client, monkeypatch):
-    account = register(client, "linker@example.com", "linker")
+def finish(client, name, state, code="valid"):
+    result = client.get(f"/api/auth/{name}/callback", params={"state": state, "code": code}, follow_redirects=False)
+    assert result.status_code == 303
+    assert "token" not in result.headers["location"]
+    return result.headers["location"].split("signin=")[1]
 
-    async def fake_exchange(code):
-        return "gho_link_token"
 
-    async def fake_profile(token):
-        return {"id": 777777, "login": "linker-gh", "email": "linker@example.com"}
+@pytest.mark.parametrize("name", ["google", "github"])
+def test_login(client, provider, name):
+    provider["email"] = name + "@example.org"
+    assert name in client.get("/api/auth/providers").json()
+    state = start(client, name)
+    assert finish(client, name, state + "x") == "expired"
+    assert finish(client, name, state) == "expired"
+    assert finish(client, name, start(client, name), "") == "cancelled"
+    provider["verified"] = False
+    assert finish(client, name, start(client, name)) == "failed"
+    assert client.get("/api/auth/me").status_code == 401
+    provider["verified"] = True
+    assert finish(client, name, start(client, name)) == "success"
+    user = client.get("/api/auth/me").json()
+    assert user["email"] == provider["email"]
+    assert user.get("role") != "admin"
+    client.cookies.clear()
+    provider["email"] = "changed@example.org"
+    assert finish(client, name, start(client, name)) == "success"
+    assert client.get("/api/auth/me").json()["id"] == user["id"]
 
-    monkeypatch.setattr(main_module, "exchange_code_for_token", fake_exchange)
-    monkeypatch.setattr(main_module, "fetch_authenticated_user", fake_profile)
 
-    start = client.get("/api/auth/github/link", headers=auth_headers(account["access_token"]))
-    assert start.status_code == 200
-    state = parse_qs(urlparse(start.json()["url"]).query)["state"][0]
-    callback = client.get("/api/auth/github/callback", params={"code": "link-code", "state": state},
-                          follow_redirects=False)
-    assert callback.status_code == 307
-    token = parse_qs(urlparse(callback.headers["location"]).fragment)["token"][0]
+def test_explicit_link(client, provider):
+    provider.update(subject="987654", email="existing@example.org")
+    data = {"email": provider["email"], "password": "password42", "username": "existing"}
+    user = client.post("/api/auth/register", json=data).json()["user"]
+    assert finish(client, "google", start(client, "google")) == "existing"
+    state = start(client, "google", "link")
+    client.cookies.clear()
+    assert finish(client, "google", state) == "expired"
+    assert client.post("/api/auth/login", json={"email": data["email"], "password": data["password"]}).status_code == 200
+    assert finish(client, "google", start(client, "google", "link")) == "linked"
+    assert "google" in client.get("/api/auth/connections").json()
+    client.cookies.clear()
+    assert finish(client, "google", start(client, "google")) == "success"
+    assert client.get("/api/auth/me").json()["id"] == user["id"]
 
-    profile = client.get("/api/auth/me", headers=auth_headers(token))
-    assert profile.json()["id"] == account["user"]["id"]
-    assert profile.json()["github_login"] == "linker-gh"
+
+def test_repository_consent(client, provider, monkeypatch):
+    provider.update(subject="918273", email="repo-test@example.org")
+    assert finish(client, "github", start(client, "github")) == "success"
+    account = client.get("/api/auth/me").json()
+    assert client.get("/api/github/repos").status_code == 409
+    assert finish(client, "github", start(client, "github", "repositories")) == "linked"
+    assert client.get("/api/auth/me").json()["id"] == account["id"]
+    with TestingSessionLocal() as db:
+        token = db.get(User, account["id"]).github_access_token
+        assert token != "test-provider-token"
+        assert decrypt_secret(token) == "test-provider-token"
+
+    async def repos(token):
+        assert token == "test-provider-token"
+        return []
+
+    monkeypatch.setattr(main_module, "fetch_user_repositories", repos)
+    assert client.get("/api/github/repos").json() == []
 
 
 def test_patch_added_lines_are_mapped_to_new_file_lines():
@@ -330,3 +343,11 @@ def test_rate_limiter_counters_are_shared_across_instances():
     assert allowed is False
     assert retry_after >= 1
     ratelimit.LIMITER.reset()
+
+
+def test_wrong_provider_and_csrf(client, provider):
+    assert finish(client, "github", start(client, "google")) == "expired"
+    assert client.get("/api/auth/unknown/start", follow_redirects=False).headers["location"].endswith("signin=unavailable")
+    provider.update(email="csrf-check@example.org", subject="99999993")
+    assert finish(client, "github", start(client, "github")) == "success"
+    assert client.post("/api/auth/google/link").status_code == 403

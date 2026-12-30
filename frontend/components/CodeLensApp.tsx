@@ -4,6 +4,7 @@ import { ArrowUpRight, CheckCircle2, ChevronRight, Code2, FileCode2, GitPullRequ
 import GithubIcon from './GithubIcon';
 import { analyzeCode, analyzeGithub, analyzePullRequest, getReviews, getReview, me, githubAuthUrl, getGithubRepos, queueGithubJob, queuePullRequestJob, getJob, getJobs, logout as apiLogout, Finding, ReviewResult, GitHubRepo, DiffFile, Job } from '../lib/api';
 import { type AuthUser } from '../lib/auth';
+import SocialAuth from './SocialAuth';
 import AuthPanel from './AuthPanel';
 
 const sample = `import os\n\nAPI_KEY = "sk_live_example_123456"\n\ndef get_user(user_id):\n    query = f"SELECT * FROM users WHERE id = {user_id}"\n    try:\n        print("Running query", query)\n        return db.execute(query)\n    except Exception:\n        return None\n\ndef calculate_total(items):\n    return eval(items)\n`;
@@ -43,7 +44,7 @@ export default function CodeLensApp(){
   useEffect(()=>{if((tab==='github'||tab==='pull-request') && user?.github_login && !repos.length) loadRepos();},[tab,user,repos.length]);
 
   const connectGithub=async()=>{
-    try { const {url}=await githubAuthUrl(true); window.location.href=url; }
+    try { const {url}=await githubAuthUrl(); window.location.href=url; }
     catch(e){ setError(e instanceof Error?e.message:'Could not connect GitHub'); }
   };
   const limit=100_000;
@@ -85,13 +86,14 @@ export default function CodeLensApp(){
         <div className="cl-session">
           <span className="cl-status"><span className="cl-status-dot"/> Engine ready</span>
           <span className="cl-user">{user.github_login?`@${user.github_login}`:user.username}</span>
-          {!user.github_login&&<button onClick={connectGithub} className="key key-sm"><GithubIcon size={13}/> Connect GitHub</button>}
+          {!user.github_login&&<button onClick={connectGithub} className="key key-sm"><GithubIcon size={13}/> Connect repositories</button>}
           <button onClick={logout} className="key key-sm">Log out</button>
         </div>
       </div>
     </header>
 
     <div className="cl-body">
+      <SocialAuth account/>
       <section className="cl-intro">
         <div>
           <h1>Review code</h1>

@@ -1,8 +1,8 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { Code2, LockKeyhole } from 'lucide-react';
-import GithubIcon from './GithubIcon';
-import { login, register, startGithubSignIn, type AuthUser } from '../lib/api';
+import SocialAuth from './SocialAuth';
+import { login, register, type AuthUser } from '../lib/api';
 
 export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void }) {
   const [fixed, setFixed] = useState(false);
@@ -12,12 +12,6 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  function continueWithGithub() {
-    setError('');
-    setLoading(true);
-    startGithubSignIn();
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -68,11 +62,7 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
         <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => setMode('login')} className={`tab${mode === 'login' ? ' is-active' : ''}`}>Log in</button>
       </div>
 
-      <button type="button" disabled={loading} onClick={continueWithGithub} className="key key-block">
-        <GithubIcon size={15}/> Continue with GitHub
-      </button>
-
-      <div className="cl-divider">or use email</div>
+      <SocialAuth/>
 
       <form onSubmit={submit} className="cl-auth-form">
         {mode === 'register' && <label className="cl-field">
@@ -96,7 +86,7 @@ export default function AuthPanel({ onAuth }: { onAuth: (user: AuthUser) => void
 
       <div className="cl-auth-note">
         <LockKeyhole size={13}/>
-        <span>Passwords are hashed with bcrypt. Your review history is private to your account. GitHub sign-in keeps your access token encrypted.</span>
+        <span>Passwords are hashed with bcrypt. Your review history is private to your account. Repository access requires separate authorization.</span>
       </div>
     </div>
   </main>;
