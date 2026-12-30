@@ -13,3 +13,15 @@ Use `OAUTH_ORIGIN=https://codelens-rosy.vercel.app` in production. For developme
 The browser obtains enabled providers from `GET /api/auth/providers`. The backend exchanges a code with PKCE, checks the provider identity and verified email, and sets the existing session and CSRF cookies. Access to an existing account requires its linked provider ID or an explicit connection through **Sign-in methods** while signed in. Never add client secrets to frontend variables or source control.
 
 GitHub login requests only profile and email access. Use **Connect repositories** for repository access. Only that flow stores an encrypted GitHub token. Apply Alembic migrations through 0004_oauth_identities when managing migrations separately.
+
+## Passkeys
+
+Sign in with an existing method, open **Sign-in methods** and choose **Add passkey**.
+The browser asks for a screen lock or security key. Name the passkey to recognize it later.
+Use **Sign in with a passkey** on the same site. Each app has its own credentials.
+Adding or removing a passkey requires a sign-in within the last ten minutes.
+Removing a passkey revokes it on this account. Remove its local copy in your password manager separately.
+
+The server derives the relying party ID from the hostname of OAUTH_ORIGIN. Set that variable to the exact frontend origin, including the port for local development. Use HTTPS in production or localhost in development.
+The server stores credential IDs, public keys, user handles and usage metadata. Each challenge expires in three minutes and is single-use.
+When managing migrations separately, run Alembic through 0005_passkeys before deployment.
