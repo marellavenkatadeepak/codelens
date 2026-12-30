@@ -385,3 +385,13 @@ def test_firebase_google(client, monkeypatch):
     client.cookies.clear()
     profile["firebase"]["identities"]["google.com"] = ["other"]
     assert exchange().json() == {"status": "existing"}
+
+
+def test_change_review(client):
+    body = {"files": [{"path": "health.py", "diff": "@@ -1 +1,2 @@\n-return 200\n+# TODO synthetic\n+return {}, 503"}]}
+    result = client.post("/api/reviews/change", json=body)
+    assert result.status_code == 200
+    assert result.json()["lines"] == 2
+    assert result.json()["findings"][0]["line"] == 2
+    assert "synthetic" not in result.text
+    assert client.post("/api/reviews/change", json={"files": []}).status_code == 422

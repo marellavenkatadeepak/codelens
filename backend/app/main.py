@@ -23,7 +23,7 @@ from .database import Base, engine, get_db
 from .github import fetch_user_repositories
 from . import auth, jobs, ratelimit, review_service
 from .models import Review, User
-from . import passkeys, social
+from . import passkeys, social, change_review
 from .security import CsrfMiddleware, SecurityHeadersMiddleware
 from .schemas import AnalyzeRequest, GitHubRepo, GitHubRequest, LoginRequest, PullRequestRequest, Token, UserCreate, UserOut
 
@@ -231,5 +231,6 @@ def get_review(review_id: int, current_user: User = Depends(get_current_user), d
     return review_service.review_payload(review)
 
 
+app.include_router(change_review.router)
 social.install(app, get_db, get_current_user, auth_rate_limit)
 passkeys.install(app, get_db, get_current_user, auth_rate_limit)
