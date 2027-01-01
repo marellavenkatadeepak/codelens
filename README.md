@@ -18,6 +18,8 @@ CodeLens is a full-stack code-review platform that combines **deterministic stat
 
 ## Screenshots
 
+This example shows a static review with optional AI turned off. From **backend/**, run `python -m pytest tests/test_ai_review.py -q` to check [failure handling](backend/tests/test_ai_review.py) with mocked provider responses. These tests check whether static results survive malformed input and outages. They do not measure model accuracy or guarantee that every extra finding is valid.
+
 ![CodeLens workbench showing a completed review with score, severity counts and inline findings](docs/screenshots/codelens-workbench.jpg)
 
 ---
